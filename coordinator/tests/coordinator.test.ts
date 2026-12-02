@@ -56,6 +56,10 @@ test('a worker is pointed at the rules and its card', async () => {
   expect(lines[0]).toContain('250k')
 })
 
+test('the retirement reminder asks for the card\'s file map', async () => {
+  expect(retireReminder(250000, 250000, 0)?.text).toContain('Where things are')
+})
+
 test('retirement reminders start at the threshold and repeat every further 10%', async () => {
   expect(retireReminder(200000, 250000, 0)).toBeUndefined()
   const first = retireReminder(250000, 250000, 0)

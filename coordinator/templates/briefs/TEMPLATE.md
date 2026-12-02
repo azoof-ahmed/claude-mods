@@ -23,7 +23,9 @@ Written by the coordinator, read once by the worker. Keep it under 80 lines and 
 
 ## Constraints
 - <user rules that apply; heavy jobs via `scheduler`; no edits to files owned by other lanes>
+- Context is the budget ({{rules}} section 2): Edit for changes, never heredoc or script rewrites; `rg -n` with a
+  tight pattern before a ranged read; never re-read a range; from jobs, only the result line and the failures.
 
 ## Report
-- Keep {{cards}}/<role>.md current. It is your handoff.
+- Keep {{cards}}/<role>.md current. It is your handoff. Fill in its "Where things are" (file:line) before you retire.
 - Send the coordinator a FINAL: 3 lines at most plus a path, then end with SAFE TO CLOSE or KEEP OPEN: <reason>.

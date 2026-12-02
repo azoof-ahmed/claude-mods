@@ -5,7 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -76,6 +76,8 @@ class CoordTest(unittest.TestCase):
         rules = (self.root / '.claude/coord/RULES_CORE.md').read_text(encoding='utf-8')
         self.assertNotIn('{{', rules)
         self.assertIn('250k', rules)
+        card = (self.root / '.claude/coord/lanes/README.md').read_text(encoding='utf-8')
+        self.assertIn('## Where things are', card)
         cfg = json.loads((self.root / '.claude/claude-mods.json').read_text())['coordinator']
         self.assertEqual(cfg['backend'], 'manual')
 
@@ -116,9 +118,72 @@ class CoordTest(unittest.TestCase):
         code, out = self.run_cli('spawn', 'worker-a', '--model', 'sonnet')
         self.assertEqual(code, 0)
         self.assertIn("AGENT_BUS_ROLE", out)
-        self.assertIn('claude --model sonnet "Read .claude/coord/briefs/RESUME.md and execute it. Your role is worker-a."', out)
+        self.assertIn('claude --model sonnet --strict-mcp-config "Read .claude/coord/briefs/RESUME.md and execute it. '
+                      'Your role is worker-a."', out)
         lanes = json.loads((self.root / '.claude/coord/lanes/lanes.json').read_text())
         self.assertEqual(lanes['worker-a']['state'], 'live')
+
+    def test_a_lean_worker_keeps_only_the_named_mcp_servers(self):
+        self.run_cli('init')
+        user = self.root / 'cfgdir'
+        user.mkdir()
+        (user / '.claude.json').write_text(json.dumps({
+            'mcpServers': {'device': {'command': 'dev-mcp'}, 'linear': {'type': 'http', 'url': 'https://x'}},
+            'projects': {str(self.root.resolve()): {'mcpServers': {'local-db': {'command': 'db-mcp'}}}},
+        }))
+        (self.root / '.mcp.json').write_text(json.dumps({'mcpServers': {'board': {'command': 'board-mcp'}}}))
+        with mock.patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': str(user)}):
+            code, out = self.run_cli('spawn', 'w', '--mcp', 'device,board,local-db')
+            self.assertEqual(code, 0, out)
+            path = self.root.resolve() / '.claude/coord/lanes/profiles/w.mcp.json'
+            self.assertIn(f'--strict-mcp-config --mcp-config={path}', out)
+            self.assertEqual(sorted(json.loads(path.read_text())['mcpServers']), ['board', 'device', 'local-db'])
+            self.assertEqual(coord.load_lanes(coord.Config(self.root))['w']['mcp'], 'device,board,local-db')
+            code, out = self.run_cli('spawn', 'x', '--mcp', 'nope')
+            self.assertNotEqual(code, 0)
+            self.assertIn('nope not found', out)
+            self.assertIn('device', out)  # names the servers it knows
+
+    def test_respawn_keeps_the_lanes_mcp_servers_and_profile(self):
+        self.run_cli('init')
+        (self.root / 'servers.json').write_text(json.dumps({'mcpServers': {}}))
+        self.assertEqual(self.run_cli('spawn', 'w', '--mcp', 'servers.json')[0], 0)
+        with mock.patch.object(coord, 'close_terminal', lambda *a, **k: True):
+            code, out = self.run_cli('respawn', 'w')
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"--mcp-config={self.root.resolve() / 'servers.json'}", out)
+        self.assertEqual(self.run_cli('spawn', 'f', '--profile', 'full')[0], 0)
+        with mock.patch.object(coord, 'close_terminal', lambda *a, **k: True):
+            _, out = self.run_cli('respawn', 'f')
+        self.assertNotIn('--strict-mcp-config', out)
+
+    def test_lean_options_become_flags_and_files(self):
+        self.run_cli('init')
+        f = self.root / '.claude/claude-mods.json'
+        data = json.loads(f.read_text())
+        data['coordinator'].update({'workerSkills': 'none', 'workerDisallowedTools': 'WebSearch,NotebookEdit',
+                                    'workerSettings': '{"skillOverrides": {"herdr": "off"}}'})
+        f.write_text(json.dumps(data))
+        _, out = self.run_cli('spawn', 'w')
+        settings = self.root.resolve() / '.claude/coord/lanes/profiles/w.settings.json'
+        self.assertIn(f'claude --model opus --strict-mcp-config --disallowedTools=WebSearch,NotebookEdit '
+                      f'--disable-slash-commands --settings={settings} "Read', out)
+        self.assertEqual(json.loads(settings.read_text()), {'skillOverrides': {'herdr': 'off'}})
+
+    def test_an_old_worker_command_gets_the_flags_after_claude(self):
+        self.run_cli('init')
+        cfg = coord.Config(self.root)
+        cfg['workerCommand'] = 'claude --model {model} --permission-mode auto "{prompt}"'
+        self.assertTrue(coord.worker_command(cfg, 'w', 'b.md').startswith(
+            'claude --strict-mcp-config --model opus --permission-mode auto "Read b.md'))
+        cfg['workerCommand'] = 'my-wrapper "{prompt}"'
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(coord.worker_command(cfg, 'w', 'b.md'), 'my-wrapper "Read b.md and execute it. Your role is w."')
+        self.assertIn('not applied', err.getvalue())
+        cfg['workerProfile'] = 'full'
+        cfg['workerCommand'] = coord.DEFAULTS['workerCommand']
+        self.assertEqual(coord.worker_command(cfg, 'w', 'b.md'), 'claude --model opus "Read b.md and execute it. Your role is w."')
 
     def test_spawn_respects_max_lanes_and_rejects_bad_roles(self):
         self.run_cli('init')
@@ -976,9 +1041,9 @@ class CoordTest(unittest.TestCase):
         self.assertEqual(runc[5:7], ['sh', '-c'])
         line = runc[7]
         key = coord.lane_key(coord.Config(self.root), 'w1')
-        self.assertTrue(line.startswith(f'cd {coord.shlex.quote(str(self.root))} || exit 1; '))
+        self.assertTrue(line.startswith(f'cd {coord.shlex.quote(os.path.realpath(self.root))} || exit 1; '))
         self.assertIn(f'COORD_LANE={coord.shlex.quote(key)} AGENT_BUS_ROLE=w1 claude --model sonnet', line)
-        self.assertEqual(agents[0]['cwd'], str(self.root))
+        self.assertEqual(agents[0]['cwd'], os.path.realpath(self.root))
         lane = json.loads((self.root / '.claude/coord/lanes/lanes.json').read_text())['w1']
         self.assertEqual((lane['backend'], lane['handle'], lane['name'], lane['session']),
                          ('nicotine', '81', 'w1', 'nicotine'))

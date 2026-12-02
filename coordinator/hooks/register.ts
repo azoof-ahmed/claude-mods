@@ -150,8 +150,9 @@ export function retireReminder(tokens: number, threshold: number, lastLevel: num
     level,
     text:
       `coordinator: context is at ${Math.round(tokens / 1000)}k tokens, past the ${Math.round(threshold / 1000)}k ` +
-      'retirement point. Finish or park the current step, update your lane card (state, next 3 actions, anchors, ' +
-      'open messages), send the coordinator a FINAL, and end with SAFE TO CLOSE so a successor resumes from the card.',
+      'retirement point. Finish or park the current step, update your lane card (state, next 3 actions, "Where ' +
+      'things are" file:line pointers, anchors, open messages), send the coordinator a FINAL, and end with SAFE TO ' +
+      'CLOSE so a successor resumes from the card.',
   }
 }
 
@@ -169,11 +170,14 @@ export const register: Register = (on, options) => {
     await $.env.set('COORD_CLI', `${$.plugin.root}/scripts/coord.py`)
     await $.env.set('COORD_BACKEND', str(options.backend, 'manual'))
     await $.env.set('COORD_SHELL', str(options.shell, 'auto'))
-    await $.env.set('COORD_WORKER_COMMAND', str(options.workerCommand, 'claude --model {model} "{prompt}"'))
+    await $.env.set('COORD_WORKER_COMMAND', str(options.workerCommand, 'claude --model {model} {flags} "{prompt}"'))
     await $.env.set('COORD_WORKER_PROMPT', str(options.workerPrompt, 'Read {brief} and execute it. Your role is {role}.'))
     await $.env.set('COORD_WORKER_MODEL', str(options.workerModel, 'opus'))
     await $.env.set('COORD_MAX_LANES', String(num(options.maxLanes, 6)))
     await $.env.set('COORD_RETIRE_TOKENS', String(num(options.retireTokens, 250000)))
+    await $.env.set('COORD_WORKER_PROFILE', str(options.workerProfile, 'lean'))
+    await $.env.set('COORD_WORKER_MCP', str(options.workerMcp, ''))
+    await $.env.set('COORD_WORKER_SKILLS', str(options.workerSkills, 'all'))
     await $.env.set('COORD_PAUSE_SESSION_PERCENT', String(num(options.pauseSessionPercent, 97)))
     await $.env.set('COORD_PAUSE_WEEKLY_PERCENT', String(num(options.pauseWeeklyPercent, 80)))
     await $.env.set('COORD_PROBE_INTERVALS', str(options.probeIntervals, '0:60,70:20,78:10'))

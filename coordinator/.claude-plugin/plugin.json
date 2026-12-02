@@ -1,6 +1,6 @@
 {
   "name": "coordinator",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Run many worker agents from one coordinator session: scaffolded rules, lane cards and briefs, spawn/retire/respawn workers in orca, herdr, nicotine, tmux, Windows Terminal or by hand, a scheduler worker for heavy jobs, a question queue, status reports, token-economy reminders, and a usage watcher with a graceful pause and resume.",
   "author": {
     "name": "Azoof Ahmed"
@@ -37,8 +37,8 @@
     "workerCommand": {
       "type": "string",
       "title": "Worker command template",
-      "description": "The command that starts a worker. Placeholders: {model}, {prompt}, {role}, {brief}, {repo}. Add flags such as a permission mode here.",
-      "default": "claude --model {model} \"{prompt}\""
+      "description": "The command that starts a worker. Placeholders: {model}, {prompt}, {role}, {brief}, {repo}, {flags} (the worker profile's Claude Code flags; a template without it gets them after its leading `claude`). Add flags such as a permission mode here.",
+      "default": "claude --model {model} {flags} \"{prompt}\""
     },
     "workerPrompt": {
       "type": "string",
@@ -51,6 +51,32 @@
       "title": "Worker model",
       "description": "The model a worker runs on ({model} in the command template).",
       "default": "opus"
+    },
+    "workerProfile": {
+      "type": "string",
+      "title": "Worker profile",
+      "description": "lean: a worker loads only the MCP servers in workerMcp (--strict-mcp-config), plus the skill, tool and settings limits in the project file; full: everything the user has.",
+      "default": "lean",
+      "options": [
+        "lean",
+        "full"
+      ]
+    },
+    "workerMcp": {
+      "type": "string",
+      "title": "Worker MCP servers",
+      "description": "Comma-separated MCP servers a lean worker keeps: names from ~/.claude.json or .mcp.json, or paths to MCP config files. Empty: none. `spawn --mcp` sets it per lane.",
+      "default": ""
+    },
+    "workerSkills": {
+      "type": "string",
+      "title": "Worker skills",
+      "description": "all, or none (--disable-slash-commands: no skills and no slash commands in a lean worker).",
+      "default": "all",
+      "options": [
+        "all",
+        "none"
+      ]
     },
     "maxLanes": {
       "type": "number",

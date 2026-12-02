@@ -18,7 +18,9 @@
    - State;
    - Next 3 actions, each with "done when";
    - Owned items;
-   - Anchors (file:line);
+   - Where things are: file:line of the modules, policy and tests the lane touches, so the successor does not
+     re-explore the code;
+   - Anchors (file:line of open work);
    - open messages you owe;
    - Gotchas.
 

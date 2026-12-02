@@ -1,9 +1,10 @@
 """coordinator: run many worker agents, each in its own terminal with a brief, from one coordinator session.
 
     python coord.py init [--roles a,b] [--force]       scaffold rules, templates, the question queue and config
-    python coord.py spawn <role> [<brief>] [--repo P] [--model M] [--coordinator] [--dry-run]
+    python coord.py spawn <role> [<brief>] [--repo P] [--model M] [--profile lean|full] [--mcp a,b] [--coordinator] [--dry-run]
                                                         start a worker on a brief (default: the resume brief);
-                                                        --coordinator (or role `coordinator`) skips maxLanes
+                                                        --coordinator (or role `coordinator`) skips maxLanes;
+                                                        --mcp: the MCP servers this lane keeps (lean profile)
     python coord.py retire <role> [--close]             ask a worker to update its card and stop; --close its terminal
     python coord.py respawn <role> [--dry-run]          close the worker and start a successor on its lane card
     python coord.py lanes [--json]                      the lanes, their terminals, cards and tasks
@@ -50,11 +51,16 @@ DEFAULTS = {
     'repos': '.',
     'backend': 'manual',              # auto | orca | herdr | nicotine | tmux | wt | manual
     'shell': 'auto',                  # auto | posix | powershell | cmd: how the env prefix is written
-    'workerCommand': 'claude --model {model} "{prompt}"',
+    'workerCommand': 'claude --model {model} {flags} "{prompt}"',  # {flags}: the worker profile's Claude Code flags
     'workerPrompt': 'Read {brief} and execute it. Your role is {role}.',
     'workerModel': 'opus',
     'maxLanes': 6,
     'retireTokens': 250000,
+    'workerProfile': 'lean',          # lean: only the MCP servers in workerMcp, and the options below | full: all
+    'workerMcp': '',                  # MCP servers a lean worker keeps: names from .mcp.json/~/.claude.json, or files
+    'workerSkills': 'all',            # all | none (--disable-slash-commands: no skills, no slash commands)
+    'workerDisallowedTools': '',      # --disallowedTools for a lean worker, e.g. "WebSearch,NotebookEdit"
+    'workerSettings': '',             # --settings for a lean worker: a JSON object or a file (skillOverrides, ...)
     'pauseSessionPercent': 97,        # 5-hour window: every session checkpoints and pauses itself
     'pauseWeeklyPercent': 80,         # weekly window: the coordinator runs the graceful pause
     'probeIntervals': '0:60,70:20,78:10',  # weekly %:minutes between usage probes
@@ -73,6 +79,7 @@ DEFAULTS = {
 INTS = ('maxLanes', 'retireTokens', 'pauseSessionPercent', 'pauseWeeklyPercent', 'minBattery')
 FLOATS_EXTRA = ('pauseReminderMin', 'pauseGraceMin')
 FLOATS = ('minFreeRamGb',)
+PROFILES = ('lean', 'full')
 PATHS = ('busDir', 'trackerDb', 'rulesFile', 'briefsDir', 'cardsDir', 'reportsDir')
 BACKENDS = ('auto', 'orca', 'herdr', 'nicotine', 'tmux', 'wt', 'manual')
 
@@ -185,6 +192,10 @@ class Config(dict):
             self[k] = int(self[k])
         for k in FLOATS + FLOATS_EXTRA:
             self[k] = float(self[k])
+        if self['workerProfile'] not in PROFILES:
+            raise SystemExit(f"coordinator: workerProfile must be lean or full, not {self['workerProfile']!r}")
+        if self['workerSkills'] not in ('all', 'none'):
+            raise SystemExit(f"coordinator: workerSkills must be all or none, not {self['workerSkills']!r}")
         if self['backend'] not in BACKENDS:
             raise SystemExit(f"coordinator: backend must be {', '.join(BACKENDS[:-1])} or manual, "
                              f"not {self['backend']!r}")
@@ -344,10 +355,118 @@ def with_env(cfg, role, cmd, kind=None):
     return f'COORD_LANE={shlex.quote(key)} AGENT_BUS_ROLE={shlex.quote(role)} {cmd}'
 
 
-def worker_command(cfg, role, brief, model=None):
+def claude_user_config():
+    """Claude Code's user file (~/.claude.json, or the one in CLAUDE_CONFIG_DIR): user and local MCP servers."""
+    base = os.environ.get('CLAUDE_CONFIG_DIR')
+    return Path(base) / '.claude.json' if base else Path.home() / '.claude.json'
+
+
+def read_json(p):
+    try:
+        return json.loads(Path(p).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def known_mcp_servers(cfg, repo):
+    """MCP server definitions by name, as Claude Code would find them for a session in `repo`: the user's servers,
+    then the project's .mcp.json (the coordinator's and the worker's repo), then local (per-project) ones."""
+    found = {}
+    user = read_json(claude_user_config()) or {}
+    found.update(user.get('mcpServers') or {})
+    for root in dict.fromkeys([str(cfg.root), repo]):
+        found.update((read_json(Path(root) / '.mcp.json') or {}).get('mcpServers') or {})
+    for root in dict.fromkeys([str(cfg.root), repo]):
+        local = (user.get('projects') or {}).get(str(Path(root).resolve())) or {}
+        found.update(local.get('mcpServers') or {})
+    return found
+
+
+def profile_dir(cfg):
+    return cfg.path('cardsDir') / 'profiles'
+
+
+def lean_flags(cfg, role, repo, mcp=None, dry=False):
+    """The Claude Code flags of a lean worker: only the MCP servers it names (`--strict-mcp-config` drops the rest,
+    claude.ai connectors and plugin servers included), plus the optional tool, skill and settings limits. Files the
+    flags name are written under <cardsDir>/profiles. Returns a list of arguments, unquoted."""
+    mcp = cfg['workerMcp'] if mcp is None else mcp
+    flags = ['--strict-mcp-config']
+    names = [n.strip() for n in str(mcp or '').split(',') if n.strip() and n.strip() != 'none']
+    if names:
+        files = [n for n in names if n.endswith('.json')]
+        wanted = [n for n in names if not n.endswith('.json')]
+        if wanted:
+            known = known_mcp_servers(cfg, repo)
+            missing = [n for n in wanted if n not in known]
+            if missing:
+                raise SystemExit(f"coordinator: MCP server(s) {', '.join(missing)} not found in ~/.claude.json or "
+                                 f".mcp.json (known: {', '.join(sorted(known)) or 'none'}); give a config file instead")
+            path = profile_dir(cfg) / f'{role}.mcp.json'
+            if not dry:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps({'mcpServers': {n: known[n] for n in wanted}}, indent=1), encoding='utf-8')
+            files.insert(0, str(path))
+        for f in files:
+            p = Path(f) if Path(f).is_absolute() else cfg.root / f
+            if not dry and not p.exists():
+                raise SystemExit(f'coordinator: no MCP config file at {p}')
+            flags.append(f'--mcp-config={p}')
+    if cfg['workerDisallowedTools']:
+        flags.append(f"--disallowedTools={cfg['workerDisallowedTools']}")
+    if cfg['workerSkills'] == 'none':
+        flags.append('--disable-slash-commands')
+    settings = str(cfg['workerSettings'] or '').strip()
+    if settings:
+        if settings.startswith('{'):
+            try:
+                parsed = json.loads(settings)
+            except ValueError as ex:
+                raise SystemExit(f'coordinator: workerSettings is not valid JSON: {ex}')
+            path = profile_dir(cfg) / f'{role}.settings.json'
+            if not dry:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(parsed, indent=1), encoding='utf-8')
+        else:
+            path = Path(settings) if Path(settings).is_absolute() else cfg.root / settings
+        flags.append(f'--settings={path}')
+    return flags
+
+
+def quote_arg(a, kind):
+    if kind == 'posix':
+        return shlex.quote(a)
+    if re.fullmatch(r'[\w@%+=:,./\\-]+', a):
+        return a
+    return "'" + a.replace("'", "''") + "'" if kind == 'powershell' else '"' + a.replace('"', '""') + '"'
+
+
+CLAUDE_WORD = re.compile(r'^(\s*\S*claude(?:\.exe)?)(?=\s|$)')
+
+
+def worker_command(cfg, role, brief, model=None, profile=None, mcp=None, repo=None, dry=False):
+    """The worker's command line. A lean profile's flags go where the template has {flags}; a template written
+    before {flags} existed gets them right after its leading `claude` word, and none if it has no such word."""
     vals = {'role': role, 'brief': brief, 'model': model or cfg['workerModel'], 'repo': cfg.repos()[0]}
+    repo = repo or vals['repo']  # where the worker starts: its .mcp.json and local servers count too
     vals['prompt'] = cfg['workerPrompt'].format(**vals)
-    return cfg['workerCommand'].format(**vals)
+    profile = profile or cfg['workerProfile']
+    if profile not in PROFILES:
+        raise SystemExit(f'coordinator: profile must be lean or full, not {profile!r}')
+    flags = lean_flags(cfg, role, repo, mcp, dry) if profile == 'lean' else []
+    kind = 'posix' if cfg.backend == 'nicotine' else shell_kind(cfg)
+    text = ' '.join(quote_arg(f, kind) for f in flags)
+    template = cfg['workerCommand']
+    if '{flags}' not in template and text:
+        if CLAUDE_WORD.match(template):
+            template = CLAUDE_WORD.sub(lambda m: m.group(1) + ' {flags}', template, count=1)
+        else:
+            print(f'coordinator: workerCommand has no {{flags}} and does not start with claude: the {profile} '
+                  'profile is not applied (add {flags} where Claude Code flags go)', file=sys.stderr)
+    if not text:
+        template = template.replace(' {flags}', '')
+    vals['flags'] = text
+    return template.format(**vals)
 
 
 def run(argv, dry=False, **kw):
@@ -1017,9 +1136,11 @@ def cmd_spawn(cfg, args):
     dry = '--dry-run' in args
     repo = os.path.abspath(take(args, '--repo') or cfg.repos()[0])
     model = take(args, '--model')
+    profile = take(args, '--profile')
+    mcp = take(args, '--mcp')
     pos = [a for a in args if not a.startswith('--')]
     if not pos:
-        raise SystemExit('usage: spawn <role> [<brief>] [--repo P] [--model M]')
+        raise SystemExit('usage: spawn <role> [<brief>] [--repo P] [--model M] [--profile lean|full] [--mcp a,b]')
     role = pos[0]
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,40}', role):
         raise SystemExit(f'coordinator: bad role name {role!r} (letters, digits, - _ .)')
@@ -1045,7 +1166,10 @@ def cmd_spawn(cfg, args):
             print(f'{role}: killed leftover tmux session(s) {", ".join(reaped)}')
         if alive:
             raise SystemExit(f'coordinator: an earlier {role} is still running (pids {alive}); stop it first')
-    cmd = worker_command(cfg, role, brief, model)
+    # a lane keeps the profile and MCP servers it was given: respawn and resume start the successor the same way
+    profile = profile or lanes.get(role, {}).get('profile')
+    mcp = mcp if mcp is not None else lanes.get(role, {}).get('mcp')
+    cmd = worker_command(cfg, role, brief, model, profile, mcp, repo, dry)
     if dry:
         open_terminal(cfg, role, repo, cmd, dry)
         return 0
@@ -1054,6 +1178,10 @@ def cmd_spawn(cfg, args):
     gen = (before or {}).get('generation', 0) + 1
     lanes[role] = {'role': role, 'brief': brief, 'repo': repo, 'backend': cfg.backend, 'handle': None, 'state': 'live',
                    'started': now(), 'generation': gen, 'model': model or cfg['workerModel']}
+    if profile:
+        lanes[role]['profile'] = profile
+    if mcp is not None:
+        lanes[role]['mcp'] = mcp
     if coordinator:
         lanes[role]['kind'] = 'coordinator'
     save_lanes(cfg, lanes)
@@ -1977,7 +2105,7 @@ VERBS = {
 
 # What each verb takes: flags alone, and flags with a value. Anything else that looks like a flag is an error.
 FLAGS = {
-    'init': ('--force', '--roles='), 'spawn': ('--dry-run', '--coordinator', '--repo=', '--model='),
+    'init': ('--force', '--roles='), 'spawn': ('--dry-run', '--coordinator', '--repo=', '--model=', '--profile=', '--mcp='),
     'retire': ('--close', '--dry-run'), 'respawn': ('--dry-run',), 'lanes': ('--json',),
     'close-idle': ('--dry-run',), 'reap': ('--dry-run',), 'ask': ('--from=', '--options='), 'questions': ('--all',),
     'preflight': ('--min-ram-gb=', '--min-battery=', '--max-user-idle-s='),

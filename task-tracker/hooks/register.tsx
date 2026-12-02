@@ -257,17 +257,16 @@ export const register: Register = (on, options) => {
   on('classic.SessionStart', async ($, e, next) => {
     const r = await next(e)
     const w = (await read($, where)) ?? (await loadWhere($))
-    if (!w) return r
+    // No tracker here: nothing to say. `/tasks` still offers `init`; the model's context stays clean.
+    if (!w?.db_exists) return r
     const cmd = commandPrefix($)
-    const lines = w.db_exists
-      ? [
-          `This project has a task tracker. Use it with: ${cmd} <command> ($TASKS_CLI holds the script path; add ` +
-            `--as <name> or set TASKS_AS when you were given a role). \`${cmd} --help\` lists every command.`,
-          `Loop: \`mine\` between steps; \`claim ${w.prefix}-<n>\` before editing; \`touch ${w.prefix}-<n> "<glob>"\` ` +
-            `for the files you edit (overlaps with other in-progress tasks are refused); \`move ${w.prefix}-<n> ` +
-            `in_review|done|blocked -m "why"\` when finished or stuck; \`new "title" --touches "<glob>"\` for untracked work.`,
-        ]
-      : [`No task tracker in this project yet; \`/tasks init\` or \`${cmd} init\` creates one.`]
+    const lines = [
+      `This project has a task tracker. Use it with: ${cmd} <command> ($TASKS_CLI holds the script path; add ` +
+        `--as <name> or set TASKS_AS when you were given a role). \`${cmd} --help\` lists every command.`,
+      `Loop: \`mine\` between steps; \`claim ${w.prefix}-<n>\` before editing; \`touch ${w.prefix}-<n> "<glob>"\` ` +
+        `for the files you edit (overlaps with other in-progress tasks are refused); \`move ${w.prefix}-<n> ` +
+        `in_review|done|blocked -m "why"\` when finished or stuck; \`new "title" --touches "<glob>"\` for untracked work.`,
+    ]
     return { ...r, additionalContext: [...(r.additionalContext ?? []), lines.join('\n')] }
   }).catch(($, e, next) => next(e))
 
