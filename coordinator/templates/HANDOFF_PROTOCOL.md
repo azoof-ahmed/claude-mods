@@ -1,7 +1,7 @@
 # Handoff protocol: retiring a worker and resuming its lane
 
 ## When to retire
-- Retire at about {{retire_tokens}} tokens of context. Past that point, quality drops and every turn costs more.
+- Retire at {{retire_at}}. Past that point, quality drops and every turn costs more.
   The coordinator plugin reminds you when you cross it.
 - Retire at once on a coordinator `retire` message.
 - At {{pause_percent}}% of the session window, checkpoint the same way and pause. Do not retire then: the successor would
@@ -18,7 +18,9 @@
    - State;
    - Next 3 actions, each with "done when";
    - Owned items;
-   - Anchors (file:line);
+   - Where things are: file:line of the modules, policy and tests the lane touches, so the successor does not
+     re-explore the code;
+   - Anchors (file:line of open work);
    - open messages you owe;
    - Gotchas.
 

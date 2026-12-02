@@ -54,7 +54,7 @@ With agent-bus installed, `init` also creates the bus and registers the roles (d
 | Verb | What it does |
 | --- | --- |
 | `init [--roles a,b] [--force]` | Scaffolds the files above. Existing files are kept unless you pass `--force`. |
-| `spawn <role> [brief] [--model M] [--repo P] [--coordinator] [--dry-run]` | Starts a worker on a brief (default: the resume brief) through the backend. It refuses past `maxLanes`; the coordinator's own lane (role `coordinator`, or `--coordinator`) never counts, so a coordinator can always start its successor. A tmux session still running an earlier generation of the role is killed first. |
+| `spawn <role> [brief] [--model M] [--repo P] [--profile lean\|full] [--mcp a,b] [--coordinator] [--dry-run]` | Starts a worker on a brief (default: the resume brief) through the backend. `--profile` and `--mcp` set the lane's [worker profile](#lean-workers); the lane keeps them, so `respawn` and `resume` start its successor the same way. It refuses past `maxLanes`; the coordinator's own lane (role `coordinator`, or `--coordinator`) never counts, so a coordinator can always start its successor. A tmux session still running an earlier generation of the role is killed first. |
 | `retire <role> [--close]` | Asks the worker, by urgent bus mail, to update its card and stop. `--close` also closes its terminal. |
 | `respawn <role>` | Closes the worker and starts a successor on the resume brief. The successor picks up from the card. It refuses if the old worker is still running after the close. |
 | `status` | A report: live lanes with their card's State lines, open questions, safe-to-close lanes, orphan sessions and detached lanes, and the coordinator's inbox. An orca lane whose terminal is gone, with nothing left running, is marked closed. |
@@ -94,10 +94,35 @@ With agent-bus installed, `init` also creates the bus and registers the roles (d
 
 The worker command comes from two templates:
 
-- `workerCommand`, default `claude --model {model} "{prompt}"`;
+- `workerCommand`, default `claude --model {model} {flags} "{prompt}"`;
 - `workerPrompt`, default `Read {brief} and execute it. Your role is {role}.`
 
-Add flags such as a permission mode to `workerCommand`.
+Add flags such as a permission mode to `workerCommand`. `{flags}` is where the worker profile's Claude Code flags go. A template without `{flags}` (one saved by an older `init`) gets them right after its leading `claude`; a template that doesn't start with `claude` gets none, with a note.
+
+## Lean workers
+
+A worker starts with everything its user has: every MCP server's deferred tools and instructions, every skill's listing. A coding lane uses almost none of it, and pays for it in every call. The `lean` profile (the default) starts workers with only what the lane names:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `workerProfile` | `lean` | `lean` passes the flags below; `full` passes none (the worker gets everything). `spawn --profile` sets it per lane. |
+| `workerMcp` | (none) | The MCP servers a lean worker keeps, comma-separated: names from `~/.claude.json` (user and this project's local servers) or `.mcp.json`, or paths to MCP config files. coord writes the named ones to `<cardsDir>/profiles/<role>.mcp.json` and passes `--strict-mcp-config --mcp-config=<file>`. With none, `--strict-mcp-config` alone: no MCP servers at all, claude.ai connectors and plugin servers included. `spawn --mcp` sets it per lane (`--mcp none` for none). A plugin's server has no entry in those files: give it as a config file. |
+| `workerSkills` | `all` | `none` adds `--disable-slash-commands`: no skills and no slash commands. |
+| `workerDisallowedTools` | (none) | `--disallowedTools=<value>`, e.g. `WebSearch,NotebookEdit`. |
+| `workerSettings` | (none) | `--settings=<file>`: a settings file, or a JSON object that coord writes to `<cardsDir>/profiles/<role>.settings.json`. Use it for `skillOverrides` (per skill: `on`, `name-only`, `user-invocable-only`, `off`) and `enabledPlugins`. |
+
+`workerProfile`, `workerMcp` and `workerSkills` are also plugin options; all five can be set in the project file.
+
+**Measured** (Claude Code 2.1.334, Opus, `claude -p` in an empty folder with this machine's user setup: 43 skills, 4 MCP servers with 151 deferred tools; the first call's input tokens from the transcript's usage fields, within 150 tokens across two runs):
+
+| Flags | First call | Saved |
+| --- | --- | --- |
+| none (`full`) | 31.3k | |
+| `--strict-mcp-config` (`lean`, the default) | 26.1k | 5.1k |
+| `lean` + `workerSkills: none` | 23.5k | 7.8k |
+| `lean` + `workerSettings: {"skillOverrides": {...: "name-only"}}` for the 40 skills a coding lane doesn't use | 18.9k | 12.3k |
+
+`name-only` beats `none` here: with no skill listing at all, Claude Code loads more tool definitions up front. A worker's real baseline adds the project's CLAUDE.md files and its brief, card and rules reads, and the servers of the project it runs in (the lanes measured in issue #22 started at 50k); the savings carry over.
 
 ## Options
 
@@ -111,7 +136,9 @@ Set them in `/config`, or in settings under `pluginConfigs["coordinator"].option
 | `workerPrompt` | `Read {brief} and execute it. Your role is {role}.` | The worker's first prompt. |
 | `workerModel` | `opus` | `{model}` in the template. `spawn --model` overrides it per lane. |
 | `maxLanes` | `6` | The number of concurrent live lanes. |
-| `retireTokens` | `250000` | Context tokens at which a worker is told to update its card and retire (again every further 10%). |
+| `workerProfile`, `workerMcp`, `workerSkills` | `lean`, none, `all` | See [Lean workers](#lean-workers). |
+| `retireTokens` | `0` | A fixed number of context tokens at which a worker is told to update its card and retire (again every further 10%). `0`: retire at `retireFraction` of the window. |
+| `retireFraction` | `0.6` | With `retireTokens` 0, a worker retires at this share of its model's context window: 600k on a 1M window, 120k on 200k. When the window is unknown, at 400k. A project file from an older `init` holds `retireTokens: 250000`, the old default; without `retireFraction` beside it, it counts as 0. |
 | `pauseWeeklyPercent` | `80` | Weekly usage at which the coordinator is alerted to run the graceful pause. |
 | `pauseSessionPercent` | `97` | 5-hour session usage at which every session is told to checkpoint and pause itself. |
 | `probeIntervals` | `0:60,70:20,78:10` | The watcher's schedule as weekly%:minutes steps: every 60 min, every 20 from 70%, every 10 from 78%. |
@@ -143,12 +170,13 @@ Paths belong to one project, so they are not plugin options: set `repos`, `busDi
   - a worker (`AGENT_BUS_ROLE` set) is pointed at the rules and its card.
 
   Other projects get nothing.
-- **Every 10 tool calls**, the plugin reads the session's context size and usage windows:
-  - past `retireTokens`, it adds a retirement reminder;
+- **Every 10 tool calls**, the plugin reads the session's context size, its model's context window and the usage windows:
+  - past the retirement point (`retireTokens`, or `retireFraction` of the window), it adds a retirement reminder;
   - in the coordinator session, at `pauseWeeklyPercent` of the weekly window, it adds a "start the graceful pause"
     note and a toast, once per crossing;
   - in every session, at `pauseSessionPercent` of the 5-hour window, it adds a checkpoint-and-pause notice.
 - **The status line** shows `coord: N/M lanes, Q question(s)` in the coordinator session.
+- **Nothing else.** With nothing to say, the hooks add nothing to the model's context. (The `hook_success` entries a transcript records for every tool call come from command hooks in settings, such as Orca's or cmux's, which print `{}`. They have empty content and are not sent to the model: the context grows by the tool call and its result alone.)
 
 ## Usage watcher and graceful pause
 

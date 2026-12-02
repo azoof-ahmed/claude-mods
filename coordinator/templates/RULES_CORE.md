@@ -10,7 +10,10 @@ Every worker reads this file at startup. Keep it under 100 lines. Rules that no 
 - Where the plan lives: one file, read by section.
 
 ## 2. Reading cheaply
-- **Order:** index or TOC first, then `rg`, then a ranged read (offset/limit).
+- **Order:** your card's "Where things are" first, then the index or TOC, then `rg -n` with a tight pattern (a symbol,
+  not a word), then a ranged read (offset/limit) around the hits. Not `cat`, and not `sed -n` windows to look around.
+- **Read a range once.** Note what you learned (file:line) instead of reading it again. A file you edited is
+  already known: the Edit result shows the change.
 - **Whole files:** only when under ~300 lines.
 - **Long docs:** open by section only.
   - With the code-index plugin, use its `md_toc` and the code index.
@@ -18,6 +21,10 @@ Every worker reads this file at startup. Keep it under 100 lines. Rules that no 
 - **Paths** in these files are from the coordinator's project. Working in another folder (a worktree, another
   repository), use the absolute paths from your first prompt and session context, never a copy in your own folder.
 - **Startup reading:** the startup list in {{briefs}}/RESUME.md is the whole list. Read anything else only when a task needs it.
+
+- **Writing code:** change files with Edit (a new file with Write). Never rewrite a file through a Bash heredoc,
+  `sed -i` or a patch script: you pay for the whole file twice, once written and once read back.
+- **Job output:** pull only the result line and the failures (`tail`, `rg -n "FAIL|Error"`), never a whole log.
 
 ## 3. Shared tree and git
 - **Shared working tree.** Other agents have uncommitted work in it.
@@ -64,7 +71,7 @@ Every worker reads this file at startup. Keep it under 100 lines. Rules that no 
 - **Lane card:** {{cards}}/<role>.md, at most 150 lines, IS your handoff.
   - Update it at each milestone.
   - Update it again before you retire.
-- **Retiring:** retire at about {{retire_tokens}} tokens of context. Follow {{briefs}}/HANDOFF_PROTOCOL.md.
+- **Retiring:** retire at {{retire_at}}. Follow {{briefs}}/HANDOFF_PROTOCOL.md.
 - **Usage limits:**
   - at {{pause_percent}}% of the session window, checkpoint your card and pause;
   - at {{pause_weekly}}% of the weekly window, the coordinator sends PAUSE: finish your atomic step, update your card, run `coord paused`, and end with SAFE TO CLOSE. `coord resume` restarts you from the card.

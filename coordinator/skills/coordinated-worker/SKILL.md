@@ -12,10 +12,14 @@ description: Work as one lane of a coordinated multi-agent project. Use when you
 2. Your brief.
 3. Your lane card. If it is missing, write it from the template in the cards folder before anything else.
 4. With the bus: `bus digest --as <role>`. Mail sent to your role before you started waits there.
-5. Only the sections your card or brief points to, by range.
+5. Only the sections your card or brief points to, by range: the card's "Where things are" lines first.
 
 ## While working
 - **Lane card:** keep it current at each milestone. It is the only thing your successor reads.
+- **Context is the budget:**
+  - change files with Edit (new ones with Write), never through a Bash heredoc, `sed -i` or a patch script;
+  - `rg -n` with a tight pattern before a ranged read; never `cat` a large file or re-read a range you read;
+  - from builds and test jobs, pull only the result line and the failures.
 - **Heavy jobs** (builds, full test suites, packaging, GPU work):
   1. Ask `scheduler` for a GO.
   2. Run `coord preflight` first.
@@ -39,7 +43,7 @@ A short overrun to finish cleanly is fine. Start nothing new. `coord resume` res
 ## Retiring
 When the plugin says you are past the token threshold, or the coordinator sends `retire`:
 1. Finish or park the current step.
-2. Update your card: state, next 3 actions, anchors (file:line), open messages, gotchas.
+2. Update your card: state, next 3 actions, "Where things are" (file:line of what the lane touches), anchors, open messages, gotchas.
 3. Release any scheduler slot you hold.
 4. Send the coordinator a FINAL.
 5. End with `SAFE TO CLOSE`, or with `KEEP OPEN: <reason>` if something must keep running.
