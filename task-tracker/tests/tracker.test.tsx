@@ -96,16 +96,14 @@ test('runs the bundled CLI with the options as environment, and tells the model 
   expect(ctx).toContain('claim TASK-<n>')
 })
 
-test('without a tracker, the context is one line pointing at /tasks init', async ($, on) => {
+test('without a tracker, the session context gets nothing', async ($, on) => {
   mock.env(on, {})
   mock.store(on)
   mock.clock(on)
   const calls: Call[] = []
   fakeCli(on, false, calls)
   const r = await $.classic.SessionStart({ source: 'startup' })
-  const ctx = (r.additionalContext ?? []).join('\n')
-  expect(ctx).toContain('/tasks init')
-  expect(ctx.split('\n').length).toBe(1)
+  expect(r.additionalContext ?? []).toEqual([])
   expect(calls.some(c => c.argv.includes('snapshot'))).toBe(false)
 })
 

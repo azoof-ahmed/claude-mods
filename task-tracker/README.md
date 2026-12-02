@@ -16,7 +16,7 @@ You watch it all from a `/tasks` board inside Claude Code.
 - **In Claude Code:** `/tasks` opens a board pane (board, list, progress, conflicts, task detail), a status line
   shows the counts, a band above the prompt flags conflicts, blocked tasks and reviews waiting on you, and toasts
   announce new blocks, rejected reviews and conflict overrides. At session start Claude is told the exact command
-  to use.
+  to use (in a project with a tracker; elsewhere it is told nothing).
 - **Terminal app** (optional): `python scripts/board.py`, a live keyboard-driven board built on
   [Textual](https://textual.textualize.io/) (`python -m pip install textual`).
 
