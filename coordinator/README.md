@@ -137,8 +137,7 @@ Set them in `/config`, or in settings under `pluginConfigs["coordinator"].option
 | `workerModel` | `opus` | `{model}` in the template. `spawn --model` overrides it per lane. |
 | `maxLanes` | `6` | The number of concurrent live lanes. |
 | `workerProfile`, `workerMcp`, `workerSkills` | `lean`, none, `all` | See [Lean workers](#lean-workers). |
-| `retireTokens` | `0` | A fixed number of context tokens at which a worker is told to update its card and retire (again every further 10%). `0`: retire at `retireFraction` of the window. |
-| `retireFraction` | `0.6` | With `retireTokens` 0, a worker retires at this share of its model's context window: 600k on a 1M window, 120k on 200k. When the window is unknown, at 400k. A project file from an older `init` holds `retireTokens: 250000`, the old default; without `retireFraction` beside it, it counts as 0. |
+| `retireTokens` | `250000` | Context tokens at which a worker is told to update its card and retire (again every further 10%). Kept low on purpose: every call re-reads the whole context, so a bigger one costs more per unit of work than a successor's restart from its card. |
 | `pauseWeeklyPercent` | `80` | Weekly usage at which the coordinator is alerted to run the graceful pause. |
 | `pauseSessionPercent` | `97` | 5-hour session usage at which every session is told to checkpoint and pause itself. |
 | `probeIntervals` | `0:60,70:20,78:10` | The watcher's schedule as weekly%:minutes steps: every 60 min, every 20 from 70%, every 10 from 78%. |
@@ -170,8 +169,8 @@ Paths belong to one project, so they are not plugin options: set `repos`, `busDi
   - a worker (`AGENT_BUS_ROLE` set) is pointed at the rules and its card.
 
   Other projects get nothing.
-- **Every 10 tool calls**, the plugin reads the session's context size, its model's context window and the usage windows:
-  - past the retirement point (`retireTokens`, or `retireFraction` of the window), it adds a retirement reminder;
+- **Every 10 tool calls**, the plugin reads the session's context size and usage windows:
+  - past `retireTokens`, it adds a retirement reminder;
   - in the coordinator session, at `pauseWeeklyPercent` of the weekly window, it adds a "start the graceful pause"
     note and a toast, once per crossing;
   - in every session, at `pauseSessionPercent` of the 5-hour window, it adds a checkpoint-and-pause notice.

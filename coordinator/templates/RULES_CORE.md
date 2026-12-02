@@ -71,7 +71,7 @@ Every worker reads this file at startup. Keep it under 100 lines. Rules that no 
 - **Lane card:** {{cards}}/<role>.md, at most 150 lines, IS your handoff.
   - Update it at each milestone.
   - Update it again before you retire.
-- **Retiring:** retire at {{retire_at}}. Follow {{briefs}}/HANDOFF_PROTOCOL.md.
+- **Retiring:** retire at about {{retire_tokens}} tokens of context. Follow {{briefs}}/HANDOFF_PROTOCOL.md.
 - **Usage limits:**
   - at {{pause_percent}}% of the session window, checkpoint your card and pause;
   - at {{pause_weekly}}% of the weekly window, the coordinator sends PAUSE: finish your atomic step, update your card, run `coord paused`, and end with SAFE TO CLOSE. `coord resume` restarts you from the card.

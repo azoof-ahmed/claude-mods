@@ -2,7 +2,7 @@
 
 `{{cards}}/<role>.md` is at most 150 lines.
 
-- **Who keeps it current:** the lane itself. Update it at every milestone, and again before retiring at {{retire_at}}.
+- **Who keeps it current:** the lane itself. Update it at every milestone, and again before retiring at about {{retire_tokens}} tokens.
 - **It is a card, not a diary.** Overwrite stale lines. History lives in your progress log and on the bus.
 
 ## Template (copy these headings)

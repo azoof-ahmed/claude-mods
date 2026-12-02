@@ -1,13 +1,6 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
-import {
-  contextLines,
-  RETIRE_UNKNOWN_WINDOW,
-  retireReminder,
-  retireThreshold,
-  usageNotes,
-  type CoordContext,
-} from '../hooks/register'
+import { contextLines, retireReminder, usageNotes, type CoordContext } from '../hooks/register'
 
 const BASE: CoordContext = {
   configured: true,
@@ -63,25 +56,8 @@ test('a worker is pointed at the rules and its card', async () => {
   expect(lines[0]).toContain('250k')
 })
 
-test('a worker retires at a share of its window unless a token count is set', async () => {
-  expect(retireThreshold({ retireTokens: 0, retireFraction: 0.6 }, 1000000)).toBe(600000)
-  expect(retireThreshold({ retireTokens: 0, retireFraction: 0.6 }, 200000)).toBe(120000)
-  expect(retireThreshold({ retireTokens: 0 }, 1000000)).toBe(600000) // an older coord.py sends no fraction
-  expect(retireThreshold({ retireTokens: 0, retireFraction: 0.6 }, undefined)).toBe(RETIRE_UNKNOWN_WINDOW)
-  expect(retireThreshold({ retireTokens: 0, retireFraction: 0.6 }, 0)).toBe(RETIRE_UNKNOWN_WINDOW)
-  expect(retireThreshold({ retireTokens: 300000, retireFraction: 0.6 }, 1000000)).toBe(300000)
-})
-
-test('a worker told to retire by fraction hears the share, not a token count', async () => {
-  const lines = contextLines(
-    { ...BASE, retireTokens: 0, retireFraction: 0.6, role: 'w', isCoordinator: false, card: 'c.md', cardExists: true },
-    'coord',
-  )
-  expect(lines[0]).toContain('Retire at about 60% of your context window')
-})
-
 test('the retirement reminder asks for the card\'s file map', async () => {
-  expect(retireReminder(600000, 600000, 0)?.text).toContain('Where things are')
+  expect(retireReminder(250000, 250000, 0)?.text).toContain('Where things are')
 })
 
 test('retirement reminders start at the threshold and repeat every further 10%', async () => {

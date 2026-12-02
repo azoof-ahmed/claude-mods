@@ -86,15 +86,9 @@
     },
     "retireTokens": {
       "type": "number",
-      "title": "Retire at (context tokens, 0 = by fraction)",
-      "description": "A fixed retirement point: a worker past this many context tokens is reminded to update its lane card and retire. 0 (the default) retires at retireFraction of the model's context window instead.",
-      "default": 0
-    },
-    "retireFraction": {
-      "type": "number",
-      "title": "Retire at (share of the context window)",
-      "description": "With retireTokens 0, a worker retires at this share of its model's context window (0.6: 600k on a 1M window, 120k on 200k). 400k when the window is unknown.",
-      "default": 0.6
+      "title": "Retire at (context tokens)",
+      "description": "A worker past this many context tokens is reminded to update its lane card and retire.",
+      "default": 250000
     },
     "pauseWeeklyPercent": {
       "type": "number",

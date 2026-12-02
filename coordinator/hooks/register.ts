@@ -10,10 +10,7 @@ export type CoordContext = {
   cardExists: boolean
   live: string[]
   questions: number
-  /** A fixed retirement point in context tokens; 0 retires at retireFraction of the model's window. */
   retireTokens: number
-  /** The share of the model's context window at which a worker retires (when retireTokens is 0). */
-  retireFraction?: number
   pauseSessionPercent: number
   pauseWeeklyPercent: number
   pause: string | null
@@ -24,13 +21,6 @@ export type CoordContext = {
 
 const USAGE_EVERY_CALLS = 10
 const RETIRE_STEP = 0.1 // remind again every further 10% past the threshold
-const RETIRE_FRACTION = 0.6
-/**
- * The retirement point when the window is unknown (`$.session.usage()` normally reports it, so this is a fallback).
- * 400k gives a lane about 1.75x the working room of the old 250k default after a ~50k baseline (350k instead of
- * 200k), and stays at 40% of a 1M window, where each call reads 40% of what a call at the full window would.
- */
-export const RETIRE_UNKNOWN_WINDOW = 400000
 
 function str(v: unknown, fallback: string): string {
   return typeof v === 'string' && v !== '' ? v : fallback
@@ -142,29 +132,9 @@ export function contextLines(c: CoordContext, cli: string): string[] {
   const card = c.cardExists ? `your lane card ${c.card}` : `your lane card ${c.card} (not written yet: write it first)`
   return [
     `coordinator: you are the worker \`${c.role}\`. Read ${c.rules}, then ${card}. Coordinator CLI: \`${cli}\` ` +
-      `(ask "<question>" queues a question for the user; preflight before heavy jobs). Retire at ${retireWords(c)} ` +
-      '(you will be reminded); end with SAFE TO CLOSE or KEEP OPEN: <reason>.',
+      `(ask "<question>" queues a question for the user; preflight before heavy jobs). Retire at about ` +
+      `${Math.round(c.retireTokens / 1000)}k context tokens (you will be reminded); end with SAFE TO CLOSE or KEEP OPEN: <reason>.`,
   ]
-}
-
-/**
- * Where this session retires, in context tokens: retireTokens when it is set, else retireFraction of the model's
- * context window, else RETIRE_UNKNOWN_WINDOW.
- */
-export function retireThreshold(c: Pick<CoordContext, 'retireTokens' | 'retireFraction'>, window: number | undefined): number {
-  if (c.retireTokens > 0) {
-    return c.retireTokens
-  }
-  const fraction = c.retireFraction !== undefined && c.retireFraction > 0 && c.retireFraction <= 1 ? c.retireFraction : RETIRE_FRACTION
-  return window !== undefined && window > 0 ? Math.round(window * fraction) : RETIRE_UNKNOWN_WINDOW
-}
-
-/** Where a worker retires, in words for its session-start line. */
-export function retireWords(c: Pick<CoordContext, 'retireTokens' | 'retireFraction'>): string {
-  if (c.retireTokens > 0) {
-    return `about ${Math.round(c.retireTokens / 1000)}k context tokens`
-  }
-  return `about ${Math.round((c.retireFraction ?? RETIRE_FRACTION) * 100)}% of your context window`
 }
 
 /** A reminder once context passes the retirement threshold, again at each further step; undefined otherwise. */
@@ -204,8 +174,7 @@ export const register: Register = (on, options) => {
     await $.env.set('COORD_WORKER_PROMPT', str(options.workerPrompt, 'Read {brief} and execute it. Your role is {role}.'))
     await $.env.set('COORD_WORKER_MODEL', str(options.workerModel, 'opus'))
     await $.env.set('COORD_MAX_LANES', String(num(options.maxLanes, 6)))
-    await $.env.set('COORD_RETIRE_TOKENS', String(num(options.retireTokens, 0)))
-    await $.env.set('COORD_RETIRE_FRACTION', String(num(options.retireFraction, RETIRE_FRACTION)))
+    await $.env.set('COORD_RETIRE_TOKENS', String(num(options.retireTokens, 250000)))
     await $.env.set('COORD_WORKER_PROFILE', str(options.workerProfile, 'lean'))
     await $.env.set('COORD_WORKER_MCP', str(options.workerMcp, ''))
     await $.env.set('COORD_WORKER_SKILLS', str(options.workerSkills, 'all'))
@@ -284,7 +253,7 @@ export const register: Register = (on, options) => {
     const usage = await $.session.usage()
     const notes: string[] = []
     const tokens = usage.context.tokens ?? 0
-    const reminder = retireReminder(tokens, retireThreshold(ctx, usage.context.window), retireLevel)
+    const reminder = retireReminder(tokens, ctx.retireTokens, retireLevel)
     if (reminder !== undefined) {
       retireLevel = reminder.level
       notes.push(reminder.text)

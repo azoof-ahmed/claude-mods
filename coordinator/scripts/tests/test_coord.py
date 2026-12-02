@@ -75,7 +75,7 @@ class CoordTest(unittest.TestCase):
             self.assertTrue((self.root / p).exists(), p)
         rules = (self.root / '.claude/coord/RULES_CORE.md').read_text(encoding='utf-8')
         self.assertNotIn('{{', rules)
-        self.assertIn("about 60% of the model's context window", rules)
+        self.assertIn('250k', rules)
         card = (self.root / '.claude/coord/lanes/README.md').read_text(encoding='utf-8')
         self.assertIn('## Where things are', card)
         cfg = json.loads((self.root / '.claude/claude-mods.json').read_text())['coordinator']
@@ -122,24 +122,6 @@ class CoordTest(unittest.TestCase):
                       'Your role is worker-a."', out)
         lanes = json.loads((self.root / '.claude/coord/lanes/lanes.json').read_text())
         self.assertEqual(lanes['worker-a']['state'], 'live')
-
-    def test_retirement_is_a_share_of_the_window_unless_tokens_are_set(self):
-        self.run_cli('init')
-        cfg = coord.Config(self.root)
-        self.assertEqual((cfg['retireTokens'], cfg['retireFraction']), (0, 0.6))
-        self.assertEqual(coord.retire_at(cfg), "about 60% of the model's context window")
-        cfg['retireTokens'] = 300000
-        self.assertEqual(coord.retire_at(cfg), 'about 300k tokens of context')
-
-    def test_an_old_project_file_with_the_old_default_retires_by_fraction(self):
-        f = self.root / '.claude/claude-mods.json'
-        f.parent.mkdir(parents=True)
-        f.write_text(json.dumps({'coordinator': {'retireTokens': 250000}}))
-        self.assertEqual(coord.Config(self.root)['retireTokens'], 0)
-        f.write_text(json.dumps({'coordinator': {'retireTokens': 250000, 'retireFraction': 0.5}}))
-        self.assertEqual(coord.Config(self.root)['retireTokens'], 250000)  # saved beside the new key: a choice
-        f.write_text(json.dumps({'coordinator': {'retireTokens': 300000}}))
-        self.assertEqual(coord.Config(self.root)['retireTokens'], 300000)
 
     def test_a_lean_worker_keeps_only_the_named_mcp_servers(self):
         self.run_cli('init')

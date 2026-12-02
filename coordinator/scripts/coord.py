@@ -55,8 +55,7 @@ DEFAULTS = {
     'workerPrompt': 'Read {brief} and execute it. Your role is {role}.',
     'workerModel': 'opus',
     'maxLanes': 6,
-    'retireTokens': 0,                # context tokens at which a worker retires; 0: retireFraction of its window
-    'retireFraction': 0.6,            # the share of the model's context window at which a worker retires
+    'retireTokens': 250000,
     'workerProfile': 'lean',          # lean: only the MCP servers in workerMcp, and the options below | full: all
     'workerMcp': '',                  # MCP servers a lean worker keeps: names from .mcp.json/~/.claude.json, or files
     'workerSkills': 'all',            # all | none (--disable-slash-commands: no skills, no slash commands)
@@ -79,11 +78,7 @@ DEFAULTS = {
 }
 INTS = ('maxLanes', 'retireTokens', 'pauseSessionPercent', 'pauseWeeklyPercent', 'minBattery')
 FLOATS_EXTRA = ('pauseReminderMin', 'pauseGraceMin')
-FLOATS = ('minFreeRamGb', 'retireFraction')
-# Where a worker retires is decided by the plugin, which knows the model's window (hooks/register.ts retireThreshold).
-# Before retireFraction, `init` saved retireTokens 250000 into every project file. That value, in a file without
-# retireFraction, is the old default rather than a choice: it means "by fraction" now.
-LEGACY_RETIRE_TOKENS = 250000
+FLOATS = ('minFreeRamGb',)
 PROFILES = ('lean', 'full')
 PATHS = ('busDir', 'trackerDb', 'rulesFile', 'briefsDir', 'cardsDir', 'reportsDir')
 BACKENDS = ('auto', 'orca', 'herdr', 'nicotine', 'tmux', 'wt', 'manual')
@@ -179,8 +174,6 @@ class Config(dict):
                         print(f'coordinator: {self.file}: unknown key "{k}" ignored; known keys: '
                               f'{", ".join(DEFAULTS)}', file=sys.stderr)
                 self.update({k: v for k, v in section.items() if k in DEFAULTS})
-                if section.get('retireTokens') == LEGACY_RETIRE_TOKENS and 'retireFraction' not in section:
-                    self['retireTokens'] = 0
                 from_env -= set(section)
             except (ValueError, OSError, AttributeError) as ex:
                 print(f'coordinator: ignoring {self.file}: {ex}', file=sys.stderr)
@@ -199,8 +192,6 @@ class Config(dict):
             self[k] = int(self[k])
         for k in FLOATS + FLOATS_EXTRA:
             self[k] = float(self[k])
-        if not 0 < self['retireFraction'] <= 1:
-            raise SystemExit(f"coordinator: retireFraction must be above 0 and at most 1, not {self['retireFraction']}")
         if self['workerProfile'] not in PROFILES:
             raise SystemExit(f"coordinator: workerProfile must be lean or full, not {self['workerProfile']!r}")
         if self['workerSkills'] not in ('all', 'none'):
@@ -1056,18 +1047,11 @@ def orphans(cfg, lanes, sessions=None, handles=None):
 
 # ---- verbs
 
-def retire_at(cfg):
-    """Where a worker retires, in words: a fixed token count when retireTokens is set, else a share of its window."""
-    if cfg['retireTokens'] > 0:
-        return f"about {cfg['retireTokens'] // 1000}k tokens of context"
-    return f"about {round(cfg['retireFraction'] * 100)}% of the model's context window"
-
-
 def render(text, cfg, role='<role>'):
     vals = {
         'role': role, 'rules': root_rel(cfg, cfg.path('rulesFile')), 'cards': root_rel(cfg, cfg.path('cardsDir')),
         'briefs': root_rel(cfg, cfg.path('briefsDir')), 'reports': root_rel(cfg, cfg.path('reportsDir')),
-        'retire_at': retire_at(cfg), 'pause_percent': cfg['pauseSessionPercent'],
+        'retire_tokens': f"{cfg['retireTokens'] // 1000}k", 'pause_percent': cfg['pauseSessionPercent'],
         'pause_weekly': cfg['pauseWeeklyPercent'],
         'coord': 'coord',  # the session context names the real command; plugin paths change between versions
     }
@@ -2101,7 +2085,6 @@ def cmd_context(cfg, args):
         'live': sorted(r for r, l in lanes.items() if l.get('state') in ('live', 'retiring')),
         'questions': sum(1 for q in load_questions(cfg).values() if not q.get('answer')) if configured else 0,
         'retireTokens': cfg['retireTokens'],
-        'retireFraction': cfg['retireFraction'],
         'pauseSessionPercent': cfg['pauseSessionPercent'],
         'pauseWeeklyPercent': cfg['pauseWeeklyPercent'],
         'pause': (load_pause(cfg) or {}).get('state') if configured else None,
