@@ -218,6 +218,47 @@ class BusCliTest(unittest.TestCase):
         self.assertLess(time.time() - started, 15)
         self.assertFalse(bus.watch_live(self.dir, 'worker-a'))
 
+    def test_watch_prints_nothing_while_the_inbox_is_empty(self):
+        run(['init', '--roles', 'worker-a'], self.root)
+        env = {**os.environ, **CLEAN, 'AGENT_BUS_ROLE': 'worker-a'}
+        p = subprocess.run([sys.executable, str(SCRIPTS / 'bus.py'), 'watch', '--for', '1'], cwd=self.root, env=env,
+                           capture_output=True, text=True, timeout=20)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout, '')
+
+    def test_watch_once_exits_on_the_first_new_message(self):
+        run(['init', '--roles', 'worker-a,worker-b'], self.root)
+        env = {**os.environ, **CLEAN, 'AGENT_BUS_ROLE': 'worker-a'}
+        p = subprocess.Popen([sys.executable, str(SCRIPTS / 'bus.py'), 'watch', '--once', '--for', '30', '--poll', '0.2'],
+                             cwd=self.root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            for _ in range(40):
+                if bus.watch_live(self.dir, 'worker-a'):
+                    break
+                time.sleep(0.25)
+            self.assertIsNone(p.poll())
+            run(['send', 'worker-a', 'hello', '--from', 'worker-b'], self.root)
+            out, err = p.communicate(timeout=15)
+            self.assertEqual(p.returncode, 0, err)
+            lines = out.strip().splitlines()
+            self.assertEqual(len(lines), 1, out)
+            self.assertIn('hello', lines[0])
+            self.assertFalse(bus.watch_live(self.dir, 'worker-a'))
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+    def test_watch_once_with_a_backlog_prints_it_and_exits(self):
+        run(['init', '--roles', 'worker-a,worker-b'], self.root)
+        run(['send', 'worker-a', 'waiting for you', '--from', 'worker-b'], self.root)
+        env = {**os.environ, **CLEAN, 'AGENT_BUS_ROLE': 'worker-a'}
+        p = subprocess.run([sys.executable, str(SCRIPTS / 'bus.py'), 'watch', '--once', '--for', '30'], cwd=self.root,
+                           env=env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('1 unread', p.stdout)
+        self.assertIn('waiting for you', p.stdout)
+
     def test_deliver_skips_nudges_for_watched_roles(self):
         from orca_bus import deliver
         b = Bus(self.dir)

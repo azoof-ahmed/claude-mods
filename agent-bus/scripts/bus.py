@@ -4,6 +4,8 @@
     python bus.py send <to> "<text>" [--prio urgent|normal|fyi] [--re ID] [--cc a,b] [--topic T] [--body-file F]
     python bus.py digest --as <role>                     unread mail, one line each
     python bus.py read <id>                              full text + body
+    python bus.py watch --as <role> --once [--for S]     for a background command: exits after the first new non-fyi
+                                                         message (one wake-up per mail, no expiry notices); --for bounds it
     python bus.py watch --as <role> [--for S]            for a Monitor: one line per new non-fyi message; --for ends it after S seconds
     python bus.py watch-live --as <role>                 exit 0 when a live watch (heartbeat) exists for the role
     python bus.py whoami                                 the role this session resolves to
@@ -956,7 +958,7 @@ FLAGS = {
     'init': ('--roles=',), 'snapshot': ('--since=', '--as=', '--limit=', '--body='), 'global': ('--n=',),
     'broadcast': ('--status', '--pause', '--resume', '--no-piforge', '--to=', '--prio=', '--from='),
     'hook': ('--event=', '--as=', '--session='), 'whoami': ('--as=',), 'watch-live': ('--as=',),
-    'watch': ('--as=', '--for=', '--fyi', '--poll='), 'chat': ('--port=', '--bind=', '--detach', '--stop', '--status'),
+    'watch': ('--as=', '--for=', '--fyi', '--poll=', '--once'), 'chat': ('--port=', '--bind=', '--detach', '--stop', '--status'),
     'tui': ('--open', '--as=', '--theme='),
 }
 FLAG_RE = re.compile(r'-[A-Za-z]|--[A-Za-z][\w-]*(=.*)?', re.S)

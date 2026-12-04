@@ -13,6 +13,6 @@ Your role is in the line that launched you. Aim to read less than 25k tokens bef
 4. Only the sections your card points to, by range.
 
 ## Then
-- Arm the bus watch Monitor if the session context asks for it.
+- Arm the background bus watch if the session context asks for it.
 - Do the card's "Next 3 actions".
 - Keep the card current. It is the next successor's handoff.

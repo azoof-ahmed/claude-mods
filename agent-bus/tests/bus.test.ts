@@ -38,13 +38,13 @@ const POST_TOOL = {
   tool_use_id: 'toolu_1',
 } as never
 
-test('session start tells a registered role its CLI and asks for a Monitor when no watch is live', async ($, on) => {
+test('session start tells a registered role its CLI and asks for a background watch when no watch is live', async ($, on) => {
   answerHook(on, { ...BASE, watch: false, text: null })
   const r = await $.classic.SessionStart({ source: 'startup' } as never)
   const text = (r.additionalContext ?? []).join('\n')
   expect(text).toContain('you are `worker-a`')
-  expect(text).toContain(`${CLI} watch --as worker-a --for 1790`)
-  expect(text).toContain('1800000')
+  expect(text).toContain(`${CLI} watch --as worker-a --once --for 21600`)
+  expect(text).toContain('run_in_background')
 })
 
 test('session start does not ask for a Monitor while a watch is live', async ($, on) => {
@@ -158,7 +158,7 @@ test('bus.py runs in the session project root, not wherever the agent cd-ed to',
 test('the watch it asks for is pinned to the bus the hook found', async ($, on) => {
   answerHook(on, { ...BASE, watch: false, text: null })
   const r = await $.classic.Stop({ stop_hook_active: false } as never)
-  expect(r.block).toContain('watch --as worker-a --for 1790 --dir "/repo/.claude/bus"')
+  expect(r.block).toContain('watch --as worker-a --once --for 21600 --dir "/repo/.claude/bus"')
 })
 
 test('an idle role with nothing live to send it mail is not asked to arm a watch', async ($, on) => {
