@@ -24,7 +24,7 @@ description: Work as one lane of a coordinated multi-agent project. Use when you
 - **To the coordinator:** only a decision you need, a blocker, or a FINAL (3 lines at most plus a path). No acks.
 - **Other lanes:** talk to them directly on the bus.
 - **The shared tree:** never revert, reset, stash or reformat files you did not create. Undo your own changes by editing your hunks back.
-- **When idle:** arm the bus watch Monitor if the context asks. Do not poll.
+- **When idle:** arm the background bus watch if the context asks. Do not poll.
 
 ## Pausing
 When the coordinator sends PAUSE (a usage limit), or a `[GLOBAL PAUSE ...]` line arrives on the bus (machine-wide, with its reason):

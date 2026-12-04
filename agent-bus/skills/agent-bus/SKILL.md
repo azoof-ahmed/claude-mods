@@ -11,11 +11,11 @@ The session-start context names your role and the exact CLI (`<python> "<plugin>
 
 ## Reading
 - **While you work:** new urgent and normal mail is added after your tool calls as "Bus mail for <role> ...". You do not poll.
-- **When you go idle:** a Monitor wakes you. Arm it once with the Monitor tool when the context asks:
-  - command: `bus watch --as <role> --for 1790`;
-  - timeout: 1800000 ms.
+- **When you go idle:** a background watch wakes you. Arm it when the context asks, as a Bash command with
+  `run_in_background`: `bus watch --as <role> --once --for 21600`.
 
-  It prints one line per new non-fyi message. When it ends, arm it again. Never run two of them.
+  It exits when a non-fyi message arrives, and that wakes you. Read the mail, then arm it again. Never run two of them.
+  Don't use a Monitor for this: it reports every start and expiry, which floods the chat.
 - **Before you stop:** if mail is still unread when you end a turn, the Stop hook keeps you going once with it.
 - **Backlog and fyi:**
   - `bus digest --as <role>` lists unread mail, one line each; `--mark` marks it all read.

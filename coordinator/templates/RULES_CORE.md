@@ -40,12 +40,12 @@ Every worker reads this file at startup. Keep it under 100 lines. Rules that no 
   - Release the slot when you are done.
 - **Before a heavy job**, run `{{coord}} preflight`. Exit 0 means GO, 1 means WAIT, and it prints the reasons.
 - **Processes:** kill only PIDs you started. Never kill by name.
-- **Monitors:** bound long-running Monitor commands so they never outlive the Monitor: `bus watch --for 1790`, or a loop with its own deadline. Don't rely on `timeout`; macOS and Windows don't ship it.
+- **Watches:** wait for mail with a background Bash command, `bus watch --once --for 21600`; re-arm it after reading. Bound any other long-running command with its own deadline. Don't rely on `timeout`; macOS and Windows don't ship it.
 
 ## 6. Messages
 - **With the agent-bus plugin:**
   - Mail reaches you after tool calls.
-  - When idle, arm the bus watch Monitor that the session context names.
+  - When idle, arm the background bus watch that the session context names.
   - Send with `bus send <to> "<one line>"`.
 - **Without the bus:** write to {{reports}}/<role>_progress.md. The coordinator reads it.
 - **No acks or hourly status.** To the coordinator, send only:

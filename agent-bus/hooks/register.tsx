@@ -156,11 +156,15 @@ export function busArgs(typed: string): string[] | string | null {
   return args
 }
 
-/** The Monitor command that keeps an idle agent listening. */
+/**
+ * The background command that keeps an idle agent listening. --once exits on the first message, so the agent gets
+ * one wake-up per mail and no expiry notices (a Monitor ends every 30 min and reports each start and end).
+ * --for bounds it so an orphaned watch can't keep a heartbeat alive for a session that is gone.
+ */
 export function watchCommand(out: HookOut): string {
-  // --dir pins the bus the hook found: the Monitor's shell may sit in another repo, which would resolve another bus.
+  // --dir pins the bus the hook found: the command's shell may sit in another repo, which would resolve another bus.
   const dir = out.dir ? ` --dir "${out.dir}"` : ''
-  return `${out.cli} watch --as ${out.role} --for 1790${dir}`
+  return `${out.cli} watch --as ${out.role} --once --for 21600${dir}`
 }
 
 /** Whether to ask this session to arm a watch: a role, no live watch, and something live that can send it mail. */
@@ -170,9 +174,9 @@ export function wantsWatch(out: HookOut): boolean {
 
 export function armLine(out: HookOut): string {
   return (
-    `agent-bus: no live watch for ${out.role}. Arm one now with the Monitor tool: command ` +
-    `\`${watchCommand(out)}\`, timeout 1800000 ms. It prints one line per new non-fyi message, ` +
-    'which wakes you when idle; re-arm it whenever it ends. Skip this if one is already running.'
+    `agent-bus: no live watch for ${out.role}. Arm one now as a background Bash command (run_in_background): ` +
+    `\`${watchCommand(out)}\`. It exits when a non-fyi message arrives, which wakes you when idle; read the ` +
+    'mail, then arm it again. Skip this if one is already running.'
   )
 }
 

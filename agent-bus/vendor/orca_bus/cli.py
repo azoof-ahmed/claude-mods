@@ -119,6 +119,8 @@ def main(argv=None, root=None, default_reply_cmd=None):
     wa = sub.add_parser('watch', help='for a Monitor: print each new message to you as one line (unread first)')
     wa.add_argument('--as', dest='me'); wa.add_argument('--fyi', action='store_true', help='also fyi (default: not)')
     wa.add_argument('--poll', type=float, default=2.0)
+    wa.add_argument('--once', action='store_true',
+                    help='exit after the first message (backlog or new): for a background command that wakes you once')
     dg = sub.add_parser('digest', help='unread messages grouped by prio and topic, one line each')
     dg.add_argument('--as', dest='me'); dg.add_argument('--mark', action='store_true', help='mark them all read')
     rd = sub.add_parser('read', help='print messages in full (body included) and mark them read')
@@ -196,15 +198,22 @@ def main(argv=None, root=None, default_reply_cmd=None):
             me = whoami(bus, args.me)
             cmd = bus.config().get('reply_cmd', 'orca-bus')
             prios = ('urgent', 'normal', 'fyi') if args.fyi else ('urgent', 'normal')
-            print(f'[bus watch {me}: {len(bus.unread(me, prios))} unread; fyi in `{cmd} digest`]', flush=True)
-            for m in bus.unread(me, prios):
+            backlog = bus.unread(me, prios)
+            # No banner on an empty inbox: every line is a notification for the agent, and "0 unread" is noise.
+            if backlog:
+                print(f'[bus watch {me}: {len(backlog)} unread; fyi in `{cmd} digest`]', flush=True)
+            for m in backlog:
                 print(line_v2(m, cmd), flush=True)
                 bus.mark_seen(me, [m['id']])
+            if args.once and backlog:
+                return 0
             for ev in bus.follow(me, poll=args.poll):
                 ev.setdefault('prio', 'normal')
                 if ev['prio'] in prios and ev['id'] not in bus.seen(me):
                     print(line_v2(ev, cmd), flush=True)
                     bus.mark_seen(me, [ev['id']])
+                    if args.once:
+                        return 0
         elif args.cmd == 'digest':
             me = whoami(bus, args.me)
             un = bus.unread(me)

@@ -38,17 +38,17 @@ Then start each agent with `AGENT_BUS_ROLE=<role>` set. The [coordinator](../coo
 
 The agent itself uses the CLI that its session context names: `python "<plugin>/scripts/bus.py" ...`, also available as `$AGENT_BUS_CLI`. The `agent-bus` skill teaches it the verbs.
 
-## How mail reaches an agent: hooks plus a Monitor
+## How mail reaches an agent: hooks plus a background watch
 
 | When | What delivers the mail | Cost |
 | --- | --- | --- |
 | The agent is working | A **PostToolUse hook** checks the role's inbox size after each tool call. Only when the inbox grew does it run the bus and add new urgent and normal mail to the model's context. | No extra turn |
 | The agent is about to go idle | A **Stop hook** holds the agent back once if it has unread mail and hands it the mail. Once per 10 minutes, if no watch is live, it asks the agent to arm one before idling. | One continuation |
-| The agent is idle | A **Monitor** running `bus watch --as <role> --for 1790` (timeout 1800000 ms) prints one line per new non-fyi message. The line wakes the agent. | A turn per message |
-| Session start | A **SessionStart hook** names the role and the CLI, serves the backlog and, unless a watch is already live, asks the agent to arm the Monitor. | None |
+| The agent is idle | A **background Bash command** running `bus watch --as <role> --once --for 21600` exits when a new non-fyi message arrives; its completion wakes the agent, which reads the mail and arms it again. No banner on an empty inbox and no 30-minute expiry notices, so the agent sees one notification per mail. (A Monitor running `bus watch --for 1790` still works.) | A turn per message |
+| Session start | A **SessionStart hook** names the role and the CLI, serves the backlog and, unless a watch is already live, asks the agent to arm the watch. | None |
 | Backstop (orca or herdr backend) | The **deliver daemon** (`bus deliver`) types one nudge into an idle Orca tab or herdr pane after `nudgeAfter` seconds of unread mail. It never nudges a role with a live watch. The hooks start it (one per bus dir) and restart it when its heartbeat goes stale. | One turn |
 
-**How "a watch is live" is known:** `bus watch` writes a heartbeat (`inbox/<role>.watch.json`, refreshed every 30 s, stale after 90 s). The hooks and the daemon read it, so nobody is asked to arm a second Monitor and nobody is nudged while one listens.
+**How "a watch is live" is known:** `bus watch` writes a heartbeat (`inbox/<role>.watch.json`, refreshed every 30 s, stale after 90 s). The hooks and the daemon read it, so nobody is asked to arm a second watch and nobody is nudged while one listens.
 
 **When no watch is asked for:** only while something can send the role mail. In a project with coordinator lanes (`lanes.json` in the coordinator's `cardsDir`), a role is not asked to arm a watch once every lane is retired (no lane `live` or `retiring`, apart from the coordinator's own) and no other role has a live watch, so an idle coordinator with nothing running is not asked to re-arm every 30 minutes. Unread mail still wakes it. A project without coordinator lanes is always asked.
 
@@ -78,7 +78,7 @@ Each project's bus is its own. The global channel is one more log, machine-wide 
 | `digest [--as R] [--mark]` | Lists unread mail, one line each, grouped by priority and topic. |
 | `snapshot [--since CURSOR] [--as user] [--body ID]` | JSON for the `/bus` pane: messages with receipts and reactions, roles, channels, bus health and a cursor. |
 | `read <id>` | Prints the full text and body, and marks it read. |
-| `watch [--as R]` | For a Monitor: prints one line per new non-fyi message and keeps the heartbeat. |
+| `watch [--as R] [--once] [--for S]` | Prints one line per new non-fyi message and keeps the heartbeat. `--once` exits after the first (for a background command); `--for` bounds it. Prints nothing while the inbox is empty. |
 | `react <id> <emoji>` | ✅ 👀 👍 ❌ 🙏 🎉. Reactions never notify anyone. |
 | `thread <id>`, `sub <id>`, `unsub <id>` | Threads. |
 | `pin`, `unpin`, `edit`, `delete` | Edit and delete work on your own messages, within 5 minutes. |
