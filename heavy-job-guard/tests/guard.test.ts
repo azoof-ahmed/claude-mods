@@ -44,7 +44,8 @@ test('refuses a heavy job while another is running, naming it', async ($, on) =>
   const answer = await $.tool.call({ tool: 'Bash', command: 'bunx vitest run' })
 
   expect(ran).toBe(false)
-  expect(JSON.stringify(answer)).toContain('pid 4242 (running 03:12): bun run typecheck')
+  expect(JSON.stringify(answer)).toContain('pid 4250 (running 03:10): node node_modules/.bin/tsc --noEmit -p .')
+  expect(JSON.stringify(answer)).not.toContain('pid 4242')
 })
 
 test('never checks processes for a light command', async ($, on) => {
@@ -156,12 +157,8 @@ for (const line of [
   '/x/foo-mcp/node_modules/.bin/jest',
   'C:\\git tools\\node.exe C:\\x\\jest',
   '/home/a/cat dir/node_modules/.bin/jest',
-  // Claude's shell running a job counts by itself, before or between the programs it starts
-  `/bin/zsh -c source ~/.snap.sh && eval 'npm test packages/mcp' < /dev/null && pwd -P`,
-  `/bin/zsh -c source ~/.snap.sh && eval 'cat <<E\\012x\\012E\\012npm test' < /dev/null && pwd -P`,
-  `/bin/zsh -c source ~/.snap.sh && eval 'echo '"'"'a'"'"'; npm test' < /dev/null && pwd -P`,
-  `/bin/zsh -c source ~/.snap.sh && eval 'nicotine resource run heavy -- cargo test' < /dev/null && pwd -P`,
-  `bash -c npm test; eval 'ls'`,
+  // the gradle client JVM a `./gradlew` build runs as
+  '/opt/jdk/bin/java -Xmx64m -Dorg.gradle.appname=gradlew -classpath /p/gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain assembleRelease',
   // wrappers: the program under them is the job
   'timeout 600 cargo build --release',
   'env RUST_LOG=1 nice -n 5 cargo test',
@@ -187,6 +184,17 @@ for (const line of [
   'node /x/node_modules/.bin/playwright-mcp --output-dir x',
   'grep -rn vitest .',
   `/bin/zsh -c source ~/.snap.sh && eval 'git commit -m "npm test passes"' < /dev/null && pwd -P`,
+  // a shell only starts programs, which are listed by themselves: it never counts, even when
+  // its script runs a job
+  `/bin/zsh -c source ~/.snap.sh && eval 'npm test packages/mcp' < /dev/null && pwd -P`,
+  `/bin/zsh -c source ~/.snap.sh && eval 'nicotine resource run heavy -- cargo test' < /dev/null && pwd -P`,
+  `bash -c npm test; eval 'ls'`,
+  'zsh ./foldapk.sh gradlew assembleRelease',
+  // nicotine's shell prefix in front of Claude's shell, waiting on gradle by its name (it would
+  // match itself, and so would a shell-run line)
+  `/w/target/release/nicotine shell-run -- source ~/.snap.sh && eval 'while pgrep -f org.gradle.appname=gradlew >/dev/null; do sleep 15; done; ./foldapk.sh' < /dev/null && pwd -P`,
+  `/opt/nicotine shell-run --then /x/prefix.sh -- source ~/.snap.sh && eval 'cargo test' < /dev/null && pwd -P`,
+  'PIFORGE_LOCAL=1 nicotine resource run heavy --purpose x -- /p/phone/gradlew -p /p :ui:jvmTest',
   // waiting for a job, or handing it elsewhere
   `/bin/zsh -c source ~/.snap.sh && eval 'while pgrep -f "cargo build" >/dev/null; do sleep 5; done' < /dev/null && pwd -P`,
   `/bin/zsh -c source ~/.snap.sh && eval 'until ! pgrep -f '"'"'cargo (build|test)'"'"'; do sleep 10; done; python3 next.py' < /dev/null && pwd -P`,

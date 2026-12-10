@@ -681,6 +681,11 @@ function isText(words: Word[], heredoc: string, whole: string, fed = false): boo
     if (sub === 'resource run') {
       const end = texts.indexOf('--')
 
+      // nicotine's heavy lease queues it behind the job that runs: waiting there is the point
+      if (end > 3 && texts.slice(3, end).some(t => t.split(',').includes('heavy'))) {
+        return true
+      }
+
       return end > 3 && end < texts.length - 1 && isText(rest.slice(end + 1), '', whole)
     }
 
@@ -982,6 +987,17 @@ function programName(command: string): string {
   return name.replace(/\.exe$/, '')
 }
 
+/**
+ * The first word's last path part wherever it lives (a `nicotine` built in a worktree's target
+ * folder too), past `NAME=value` words. Only for names that are never the job.
+ */
+function looseName(command: string): string {
+  const t = command.trim().replace(/^([A-Za-z_]\w*=\S*\s+)+/, '')
+  const program = /^"([^"]+)"/.exec(t)?.[1] ?? t.split(/\s/)[0] ?? ''
+
+  return (program.split(/[/\\]/).pop() ?? '').toLowerCase().replace(/\.exe$/, '')
+}
+
 /** Whether a process is a program that is never the job itself, by how its command line begins. */
 export function isLight(command: string): boolean {
   return LIGHT_PROCESS.has(programName(command))
@@ -1063,17 +1079,17 @@ export function isToolServer(command: string): boolean {
 
 /**
  * What a running process is: a heavy job, a build daemon (a job only while it works), or neither.
- * Only a program counts. A shell or an interpreter running code given inline only starts other
- * processes, which are listed by themselves; a shell's `-c` script counts when it would run a job.
+ * Only a program counts. A shell, nicotine's wrappers (`shell-run`, `resource run`) and an
+ * interpreter running code given inline only start other processes, which are listed by
+ * themselves: a waiting loop whose text names a build tool (`pgrep -f gradlew`) is not a job.
  */
 export function judgeProcess(command: string, pattern: RegExp): 'job' | 'daemon' | 'no' {
   const rest = unwrapProcess(command)
   const name = programName(rest)
+  const loose = looseName(rest)
 
-  if (SHELL_PROCESS.has(name)) {
-    const script = /(^|\s)(-\w*c|\/c|-Command|-EncodedCommand)\s+([^]*)$/i.exec(dropFirst(rest))
-
-    return script !== null && startsHeavy(script[3] ?? '', pattern) ? 'job' : 'no'
+  if (SHELL_PROCESS.has(name) || SHELL_PROCESS.has(loose) || LIGHT_PROCESS.has(loose)) {
+    return 'no'
   }
 
   if (INTERPRETERS.test(name) && /^(-[A-Za-z]+\s+)*(-\w*[ce]|--eval|-p|--print)(\s|$)/.test(dropFirst(rest))) {

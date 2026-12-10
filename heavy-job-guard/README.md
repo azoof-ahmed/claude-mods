@@ -36,9 +36,16 @@ typed into another agent's shell (a prompt or keystrokes sent to a local termina
 
 Only real programs count as a running job: a compiler (`rustc`, `clang`, `swiftc`…), a test runner, gradle
 and the like, also under a wrapper such as `timeout`, `env` or `nice`. A build daemon (Gradle, Kotlin)
-counts while it uses CPU. A shell or an interpreter running inline code only starts other processes, so
-a waiting loop (`while pgrep -f "cargo build"; do sleep 5; done`) is not a job; a shell's script counts
-when it would start one. Tool servers an agent keeps open (MCP servers) are never jobs.
+counts while it uses CPU. A shell, an interpreter running inline code and nicotine's wrappers
+(`nicotine shell-run`, `nicotine resource run`) only start other processes, which are listed by
+themselves, so they never count: a waiting loop (`while pgrep -f "cargo build"; do sleep 5; done`)
+is not a job, whatever shell or prefix runs it. Tool servers an agent keeps open (MCP servers) are
+never jobs.
+
+With nicotine, `nicotine resource run heavy -- <command>` is let through: nicotine's heavy lease
+queues it behind the running job, which is the wait this guard asks for. The refusal says so to a
+nicotine agent, and tells everyone never to wait with a `pgrep` loop on the build tool, which matches
+its own shell and never ends.
 
 It reads the process list with `ps` on macOS and Linux, and with PowerShell's process table
 (`Get-CimInstance Win32_Process`) on Windows. If neither works, it shows a toast once per check and lets

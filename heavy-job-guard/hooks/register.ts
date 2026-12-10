@@ -124,9 +124,10 @@ export async function runningJobs(
       continue
     }
 
-    // Claude's shell holds a script; anything else is a program and its arguments
+    // Claude's shell only starts the programs of its script, and they are listed by themselves:
+    // the shell never counts, so a loop that waits on a build by its name isn't one
     const shell = unwrap(command)
-    const kind = shell === undefined ? judgeProcess(command, pattern) : startsHeavy(shell.script, pattern) ? 'job' : 'no'
+    const kind = shell === undefined ? judgeProcess(command, pattern) : 'no'
     const job = { pid: Number(match[1]), elapsed: match[2] ?? '', command: shell?.script ?? command }
 
     if (kind === 'job') {
@@ -184,8 +185,14 @@ export const register: Register = (on, options) => {
         `${$.plugin.name}: a heavy job is already running on this machine, and two at once ` +
           'compete for its memory and CPU:',
         describeJobs(jobs),
-        'Wait for it to finish (watch it with Monitor, or come back to this later), then run ' +
-          'the command again. Do not reword the command to get past this check.',
+        process.env.NICOTINE_AGENT
+          ? 'Run it as `nicotine resource run heavy -- <command>`: it waits its turn and runs when ' +
+            'the job ends. Never wait with a loop on `pgrep` or `ps | grep` for the build tool: the ' +
+            'loop matches its own shell and never ends.'
+          : 'Wait for it to finish (watch the pid with Monitor, or come back to this later), then run ' +
+            'the command again. Never wait with a loop on `pgrep -f` for the build tool: the loop ' +
+            'matches its own shell and never ends.',
+        'Do not reword the command to get past this check.',
       ].join('\n'),
     }
   }).catch(($, e, next) => next(e))

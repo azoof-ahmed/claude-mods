@@ -151,9 +151,7 @@ const LOCAL_BUILDS = [
   'X=1 cargo test',
   "cat > b.sh <<'E'\ncargo build\nE\nbash b.sh",
   "cat > b.sh <<'E'\ncargo build\nE\nchmod +x b.sh && ./b.sh",
-  'nicotine resource run heavy -- cargo test',
   "nicotine resource run board -- sh -c 'cargo test'",
-  'nicotine resource run -p high heavy -- env X=1 cargo build',
   'piforge prep -- cargo build',
   'piforge -C . prep -- sh -c "cargo test"',
   'piforge run -- true && cargo build',
@@ -239,6 +237,15 @@ const LOCAL_BUILDS = [
 
 /** Text and jobs handed to the build board: nothing heavy runs here, whatever else the script does. */
 const NOT_LOCAL = [
+  // nicotine's heavy lease queues it behind the running job: refusing it would only teach
+  // agents to wait with loops of their own
+  'nicotine resource run heavy -- cargo test',
+  'nicotine resource run -p high heavy -- env X=1 cargo build',
+  'nicotine resource run heavy,device:X -- ./gradlew assembleDebug',
+  // looking at what runs
+  'ps aux | grep gradlew',
+  'ps -axo pid,command | grep -E "gradlew|foldapk"',
+  'pgrep -fl org.gradle.appname=gradlew',
   `piforge -C /w run -- sh -c '. .toolchain/env; for o in main c75; do echo "== OLD $o"; OLD_RULES=$o cargo test --bin x config:: 2>&1 | grep -v "^warning\\|Compiling"; done; true'`,
   `cat > /s/old.py <<'E'\nprint(1)\nE\npython3 /s/old.py\npiforge -C /w run -- sh -c 'cargo test'\ngit checkout -- src`,
   'piforge -C /w build test',
