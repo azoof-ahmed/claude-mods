@@ -377,7 +377,8 @@ test('generated: quoted text is text, beside commands it cannot vouch for', asyn
       `git commit -m ${double(message)}`,
       `echo ${double(message)} >> notes.md`,
       `piforge run -- sh -c ${single(message)}`,
-      `ssh board ${single(message)}`,
+      // a remote command that begins with a dash is read as an option, and -oProxyCommand runs here
+      `ssh board ${single(`echo ${message}`)}`,
     ])
     const script = [said, r.pick(UNKNOWN_PIECES), r.pick(LIGHT_PIECES)].sort(() => r.next() - 0.5).join(r.pick(['; ', ' && ', '\n']))
 

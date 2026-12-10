@@ -185,13 +185,10 @@ export const register: Register = (on, options) => {
         `${$.plugin.name}: a heavy job is already running on this machine, and two at once ` +
           'compete for its memory and CPU:',
         describeJobs(jobs),
-        process.env.NICOTINE_AGENT
-          ? 'Run it as `nicotine resource run heavy -- <command>`: it waits its turn and runs when ' +
-            'the job ends. Never wait with a loop on `pgrep` or `ps | grep` for the build tool: the ' +
-            'loop matches its own shell and never ends.'
-          : 'Wait for it to finish (watch the pid with Monitor, or come back to this later), then run ' +
-            'the command again. Never wait with a loop on `pgrep -f` for the build tool: the loop ' +
-            'matches its own shell and never ends.',
+        'Wait for it to finish (watch the pid with Monitor, or come back to this later), then run ' +
+          'the command again; under nicotine, run it as `nicotine resource run heavy -- <command>`, ' +
+          'which waits its turn and runs when the job ends. Never wait with a loop on `pgrep` or ' +
+          '`ps | grep` for the build tool: the loop matches its own shell and never ends.',
         'Do not reword the command to get past this check.',
       ].join('\n'),
     }

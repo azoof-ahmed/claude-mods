@@ -40,6 +40,12 @@ const CHECKED: Record<string, (words: Word[]) => boolean> = {
 /** Seen in the process list these are never the job: what they start is listed by itself. */
 const LIGHT_PROCESS = new Set([...LIGHT, ...Object.keys(CHECKED), 'nicotine', 'piforge', 'less', 'man', 'ag', 'open'])
 const SHELLS = new Set('sh bash zsh dash ksh fish eval source .'.split(' '))
+/**
+ * nicotine's and pi-forge's wrappers, wherever they were built (a worktree's target folder).
+ * Only these are matched by the first word's last path part: a path cut at a space
+ * (`/home/a/cat dir/node_modules/.bin/jest`) must not pass for a light program.
+ */
+const WRAPPER_PROCESS = new Set(['nicotine', 'piforge'])
 /** Seen in the process list these only start other processes, which are listed by themselves. */
 const SHELL_PROCESS = new Set('sh bash zsh dash ksh fish tcsh csh cmd powershell pwsh'.split(' '))
 /** Commands whose arguments name files they write. */
@@ -1088,7 +1094,7 @@ export function judgeProcess(command: string, pattern: RegExp): 'job' | 'daemon'
   const name = programName(rest)
   const loose = looseName(rest)
 
-  if (SHELL_PROCESS.has(name) || SHELL_PROCESS.has(loose) || LIGHT_PROCESS.has(loose)) {
+  if (SHELL_PROCESS.has(name) || LIGHT_PROCESS.has(name) || WRAPPER_PROCESS.has(loose)) {
     return 'no'
   }
 
