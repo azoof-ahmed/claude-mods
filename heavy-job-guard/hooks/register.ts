@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { isLight, startsHeavy } from './shell'
+import { judgeProcess, startsHeavy } from './shell'
 
 type Job = { pid: number; elapsed: string; command: string }
 
@@ -78,7 +78,30 @@ async function processList($: EngineInterface): Promise<string | undefined> {
     .join('\n')
 }
 
-/** Every process on the machine whose command line matches `pattern` and not `ignore`, parents first. */
+/** A build daemon above this share of a CPU is working, not waiting for the next build. */
+const BUSY_CPU = 5
+
+/** Which of these processes use more than `BUSY_CPU`; one that can't be read counts as busy. */
+async function busy($: EngineInterface, pids: number[]): Promise<Set<number>> {
+  const ps = await $.process.run(['ps', '-o', 'pid=,pcpu=', '-p', pids.join(',')]).catch(() => undefined)
+  const cpu = new Map<number, number>()
+
+  for (const line of ps?.exitCode === 0 ? ps.stdout.split('\n') : []) {
+    const m = /^\s*(\d+)\s+([\d.]+)\s*$/.exec(line)
+
+    if (m !== null) {
+      cpu.set(Number(m[1]), Number(m[2]))
+    }
+  }
+
+  return new Set(pids.filter(pid => (cpu.get(pid) ?? Infinity) > BUSY_CPU))
+}
+
+/**
+ * The heavy jobs running on the machine, parents first. Only a program counts (a compiler, a test
+ * runner, gradle, a build daemon while it works), never a shell, a wrapper or a waiting loop that
+ * only mentions one. Claude's own shell counts when its script would start a job.
+ */
 export async function runningJobs(
   $: EngineInterface,
   pattern: RegExp,
@@ -91,6 +114,7 @@ export async function runningJobs(
   }
 
   const jobs: Job[] = []
+  const daemons: Job[] = []
 
   for (const line of listing.split('\n')) {
     const match = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line)
@@ -100,21 +124,22 @@ export async function runningJobs(
       continue
     }
 
-    // Claude's shell holds a script; anything else is a program and its arguments
+    // Claude's shell only starts the programs of its script, and they are listed by themselves:
+    // the shell never counts, so a loop that waits on a build by its name isn't one
     const shell = unwrap(command)
-    const heavy =
-      shell === undefined
-        ? pattern.test(command) && !isLight(command)
-        : startsHeavy(shell.script, pattern) || pattern.test(shell.around)
+    const kind = shell === undefined ? judgeProcess(command, pattern) : 'no'
+    const job = { pid: Number(match[1]), elapsed: match[2] ?? '', command: shell?.script ?? command }
 
-    if (!heavy) {
-      continue
+    if (kind === 'job') {
+      jobs.push(job)
+    } else if (kind === 'daemon') {
+      daemons.push(job)
     }
-
-    jobs.push({ pid: Number(match[1]), elapsed: match[2] ?? '', command: shell?.script ?? command })
   }
 
-  return jobs.sort((a, b) => a.pid - b.pid)
+  const working = daemons.length === 0 ? new Set<number>() : await busy($, daemons.map(d => d.pid))
+
+  return [...jobs, ...daemons.filter(d => working.has(d.pid))].sort((a, b) => a.pid - b.pid)
 }
 
 export function describeJobs(jobs: readonly Job[]): string {
@@ -160,8 +185,11 @@ export const register: Register = (on, options) => {
         `${$.plugin.name}: a heavy job is already running on this machine, and two at once ` +
           'compete for its memory and CPU:',
         describeJobs(jobs),
-        'Wait for it to finish (watch it with Monitor, or come back to this later), then run ' +
-          'the command again. Do not reword the command to get past this check.',
+        'Wait for it to finish (watch the pid with Monitor, or come back to this later), then run ' +
+          'the command again; under nicotine, run it as `nicotine resource run heavy -- <command>`, ' +
+          'which waits its turn and runs when the job ends. Never wait with a loop on `pgrep` or ' +
+          '`ps | grep` for the build tool: the loop matches its own shell and never ends.',
+        'Do not reword the command to get past this check.',
       ].join('\n'),
     }
   }).catch(($, e, next) => next(e))
