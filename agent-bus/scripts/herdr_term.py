@@ -49,8 +49,10 @@ class Herdr:
         self.timeout = timeout
 
     def _run(self, *args):
+        # The deliver daemon is detached (no console), so without CREATE_NO_WINDOW Windows opens the default terminal
+        # for every call. The flag exists on Windows only; 0 is the default elsewhere.
         return subprocess.run([self.exe, *args], capture_output=True, text=True, encoding='utf-8', errors='replace',
-                              timeout=self.timeout)
+                              timeout=self.timeout, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 
     def _json(self, *args):
         r = self._run(*args)
