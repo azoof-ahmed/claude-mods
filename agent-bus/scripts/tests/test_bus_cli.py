@@ -9,6 +9,7 @@ import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1]
@@ -513,6 +514,19 @@ class HerdrAdapterTest(unittest.TestCase):
                                  ['pane', 'send-text', 'w1:p1', '\x7f\x7f']])
         self.assertEqual(h.screen('w1:p1'), (['line 1', '> '], None))
         self.assertEqual(calls[-1], ['pane', 'read', 'w1:p1', '--source', 'visible'])
+
+    def test_herdr_calls_open_no_window_on_windows(self):
+        import herdr_term
+        seen = []
+
+        def fake(argv, **kw):
+            seen.append(kw.get('creationflags'))
+            return subprocess.CompletedProcess(argv, 0, json.dumps(self.PANES), '')
+        # both platforms, wherever the test runs: only Windows' subprocess module has the flag
+        for flags in ({'CREATE_NO_WINDOW': 0x08000000}, {}):
+            with mock.patch.object(herdr_term, 'subprocess', SimpleNamespace(run=fake, **flags)):
+                herdr_term.Herdr(exe='/bin/herdr').terminals()
+        self.assertEqual(seen, [0x08000000, 0])
 
     def test_a_herdr_error_raises(self):
         import herdr_term
