@@ -100,7 +100,7 @@ async function busy($: EngineInterface, pids: number[]): Promise<Set<number>> {
 /**
  * The heavy jobs running on the machine, parents first. Only a program counts (a compiler, a test
  * runner, gradle, a build daemon while it works), never a shell, a wrapper or a waiting loop that
- * only mentions one. Claude's own shell counts when its script would start a job.
+ * only mentions one.
  */
 export async function runningJobs(
   $: EngineInterface,
