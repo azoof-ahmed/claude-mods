@@ -4,7 +4,7 @@ General-purpose Claude Code mods (plugins). Each one works in any repository and
 
 | Mod | What it does |
 | --- | --- |
-| [`coordinator`](coordinator) | Runs many worker agents from one coordinator session. `/coordinator init` scaffolds a rules core, lane cards, briefs, a resume brief, a scheduler-worker brief, a handoff protocol and a question queue. It spawns, retires and respawns workers in Orca, herdr, tmux, Windows Terminal or by hand, and produces status reports. Workers are reminded to retire at a token threshold and to pause near usage limits. |
+| [`coordinator`](coordinator) | Runs many worker agents from one coordinator session. `/coordinator init` scaffolds a rules core, lane cards, briefs, a resume brief, a scheduler-worker brief, a handoff protocol and a question queue. It spawns, retires and respawns workers in Orca, herdr, nicotine, tmux, Windows Terminal or by hand, and produces status reports. Workers are reminded to retire at a token threshold and to pause near usage limits. |
 | [`agent-bus`](agent-bus) | A message bus between agent sessions. Mail reaches a busy agent between tool calls and wakes an idle one through a Monitor. Urgent mail can be typed into Orca or herdr terminals. Includes a localhost web chat and a vim-style terminal client (`/bus chat`, `/bus tui`). |
 | [`task-tracker`](task-tracker) | A SQLite task tracker with a `task` CLI, role permissions and conflict detection by `touches` globs. In Claude Code it adds a `/tasks` board, a status line and toasts. It also has an optional Textual board. |
 | [`code-index`](code-index) | Cheap reading for agents: a compact code index, markdown TOCs with line numbers, and `STATUS(<task>)` comment tags. |
@@ -36,10 +36,24 @@ Every mod reads its settings in this order, first match wins:
 
 1. flags you type on its CLI;
 2. the project's `.claude/claude-mods.json`, one section per mod (for example `"coordinator": {...}`), which `coordinator init` writes;
-3. the plugin options (`/config`, or `pluginConfigs["<mod>"].options` in settings), which reach the CLIs as environment variables;
-4. the defaults.
+3. your per-workspace map in `~/.claude/claude-mods.json` (agent-bus, coordinator and task-tracker), for options you keep at user level but that differ per workspace;
+4. the plugin options (`/config`, or `pluginConfigs["<mod>"].options` in settings), which reach the CLIs as environment variables;
+5. the defaults.
 
-So your plugin options are your defaults everywhere, and a repo can override them for everyone working in it. Paths (bus, cards, tracker and the like) are set per project only: one that comes from an option or the environment is refused when it points outside the project.
+So your plugin options are your defaults everywhere, and a repo can override them for everyone working in it. Keep workspace-specific settings in the workspace's own file, not in the plugin options: those are shared by every workspace.
+
+Paths (bus, cards, tracker and the like) belong to one project. One that comes from an option or the environment and points outside the project is ignored, with a note. It may have been inherited from another project's session, for example through a terminal, multiplexer or daemon started there. The setting then falls back to the project's file or the default. Likewise, an `AGENT_BUS_ROLE` that arrives with a `COORD_LANE` for another project is ignored.
+
+The per-workspace map: each key is an absolute path (or a glob) and applies only inside it. A longer key beats a shorter one.
+
+```json
+{
+  "workspaces": {
+    "/Users/me/projects/clarity": { "agent-bus": { "roles": "coordinator,scheduler" } },
+    "/Users/me/projects/*": { "coordinator": { "maxLanes": 2 } }
+  }
+}
+```
 
 ## Develop
 
